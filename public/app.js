@@ -141,7 +141,7 @@ window.CIQ = (function () {
       var m = h.match(routes[i].re);
       if (m) {
         $$('nav.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === routes[i].tab); });
-        main.innerHTML = '<div class="empty">' + t('Loading…') + '</div>';
+        main.innerHTML = window.CQskeleton ? CQskeleton() : '<div class="empty">' + t('Loading…') + '</div>';
         window.scrollTo(0, 0);
         try { routes[i].fn.apply(null, [main].concat(m.slice(1).map(decodeURIComponent))); } catch (e) { console.error(e); main.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
         return;
@@ -158,6 +158,8 @@ window.CIQ = (function () {
       '<nav class="tabs">' + tabs.map(function (x) { return '<button data-tab="' + x[0] + '" data-go="' + x[2] + '">' + icon(x[0]) + '<span>' + t(x[1]) + '</span></button>'; }).join('') + '</nav>';
     $$('nav.tabs button').forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; });
     $('#hb').onclick = function () { go('/home'); };
+    // Tap the crest to replay the intro.
+    $('#hb img').onclick = function (e) { e.stopPropagation(); if (window.cqSplash) cqSplash(true); };
     $('#hl').onclick = function () { setLang(LANG === 'es' ? 'en' : 'es'); };
     $('#hm').onclick = menu;
   }
@@ -224,7 +226,7 @@ window.CIQ = (function () {
   function wxStrip(days, windows) {
     return '<div class="wx">' + days.map(function (d) {
       var w = (windows || []).find(function (x) { return x.day === d.day; });
-      return '<div class="d ' + (w ? w.rating : '') + '"><div class="tiny">' + esc(dayName(d.day)) + '</div><b>' + Math.round(d.hi_f) + '°</b><div class="muted">' + Math.round(d.lo_f) + '°</div>' +
+      return '<div class="d ' + (w ? w.rating : '') + '"><div class="tiny">' + esc(dayName(d.day)) + '</div>' + (CIQ.wxIcon ? CIQ.wxIcon(CIQ.wxGuess(d), true, 34) : '') + '<b>' + Math.round(d.hi_f) + '°</b><div class="muted">' + Math.round(d.lo_f) + '°</div>' +
         '<div class="tiny">' + (d.rain_in >= 0.01 ? '💧' + num(d.rain_in, 2) + '"' : '&nbsp;') + '</div><div class="tiny">' + num(d.wind_mph, 0) + ' mph</div>' +
         (w ? '<div class="tiny" style="font-weight:700;color:' + (w.rating === 'good' ? '#1F6E43' : w.rating === 'poor' ? '#9A2A23' : '#8A5A0B') + '">' + (w.rating === 'good' ? 'spray ✓' : w.rating === 'poor' ? 'no spray' : 'fair') + '</div>' : '') + '</div>';
     }).join('') + '</div>';
@@ -234,7 +236,11 @@ window.CIQ = (function () {
     if (!isMgr() && S.user && S.user.role !== 'mechanic') return crewHome(main);
     api('/api/dashboard').then(function (d) {
       var w = d.weather || {};
-      var html = '<h1 class="pg">' + esc(dayName(d.day, true)) + '<span class="sp"></span>' + (S.config.ai ? '<button class="btn sm brass" id="brief">✦ Morning brief</button>' : '') + '</h1>';
+      var hr = new Date().getHours(), first = (S.user && S.user.name || '').split(' ')[0];
+      var greet = (LANG === 'es' ? (hr < 12 ? 'Buenos días' : hr < 18 ? 'Buenas tardes' : 'Buenas noches') : (hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening')) + (first ? ', ' + first : '');
+      var html = '<div class="hero" id="hero"><video muted playsinline loop preload="none"></video><div class="hero-topo"></div><div class="hero-in"><div class="hero-top"><div><div class="hero-g">' + esc(greet) + '</div><div class="hero-d">' + esc(new Date().toLocaleDateString(LANG === 'es' ? 'es-MX' : 'en-US', { weekday: 'long', month: 'long', day: 'numeric' })) + '</div></div>' +
+        (S.config.ai ? '<button class="btn sm brass" id="brief">✦ Brief</button>' : '') + '</div><div class="hero-wx" id="herowx">' + (w.hi_f != null ? (CIQ.wxIcon ? CIQ.wxIcon(CIQ.wxGuess(w), true, 64) : '') + '<div><div class="big">' + Math.round(w.hi_f) + '°</div><div class="hero-s">High today · low ' + Math.round(w.lo_f) + '°</div></div>' : '') + '</div>' +
+        '<div class="hero-cr" id="herocr"></div></div></div>';
       if (d.areas_estimated && isMgr()) html += '<div class="warnbox">Area acres are placeholders. Enter the real acres in <a href="#/areas">Areas and holes</a> so spray amounts and labor cost per acre are right.</div>';
       html += '<div id="briefbox"></div><div class="kpis">' +
         '<div class="kpi tap" data-go="/crew"><b>' + d.jobs.done + '/' + d.jobs.total + '</b><span>jobs done · ' + d.jobs.working + ' working</span></div>' +
@@ -257,8 +263,10 @@ window.CIQ = (function () {
       if (d.open_notes) alerts.push(['b', d.open_notes + ' open course note(s)', '/course/map']);
       d.expiring_licenses.forEach(function (s) { alerts.push(['r', s.name + ': applicator license expires ' + s.license_exp, '/staff']); });
       if (alerts.length) html += '<h2 class="sec">Needs attention</h2><div class="card list">' + alerts.map(function (a) { return '<div class="item" data-go="' + a[2] + '"><span class="pill ' + a[0] + '">●</span><div class="grow">' + esc(a[1]) + '</div>›</div>'; }).join('') + '</div>';
+      html = html.replace('<div class="grid-desktop"><div class="card"><h3>Disease', '<div id="gwxbox"></div><div class="grid-desktop"><div class="card"><h3>Disease');
       main.innerHTML = html;
       $$('[data-go]', main).forEach(function (el) { el.onclick = function () { go(el.dataset.go); }; });
+      heroLive();
       if ($('#brief')) $('#brief').onclick = function () {
         var b = $('#briefbox'); b.innerHTML = '<div class="card ai"><div class="muted">Writing the brief…</div></div>';
         api('/api/ai/brief').then(function (j) { b.innerHTML = '<div class="card ai"><h3>✦ Morning brief</h3><ul>' + (j.result.bullets || []).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>'; })
@@ -266,6 +274,26 @@ window.CIQ = (function () {
       };
     }).catch(fail);
   }, 'home');
+
+  // Live Google conditions in the hero, the hourly spray window and crew safety; the club flyover behind it all.
+  function heroLive() {
+    fetch('/api/public/flyover?o=' + (innerWidth < innerHeight ? 'portrait' : 'landscape')).then(function (r) { return r.json(); }).then(function (j) {
+      var v = $('#hero video'); if (!j.url || !v) return;
+      v.src = j.url; v.addEventListener('canplay', function () { v.classList.add('on'); v.play().catch(function () {}); }, { once: true });
+      $('#herocr').textContent = j.credit || '';
+    }).catch(function () {});
+    if (!CIQ.gwx) return;
+    CIQ.gwx().then(function (w) {
+      if (!w || !$('#herowx')) return;
+      var n = w.now;
+      if (n) $('#herowx').innerHTML = CIQ.wxIcon(n.weatherCondition && n.weatherCondition.type, n.isDaytime, 64) + '<div><div class="big">' + Math.round(n.temperature.degrees) + '°</div><div class="hero-s">' + esc((n.weatherCondition && n.weatherCondition.description && n.weatherCondition.description.text) || '') +
+        ' · feels ' + Math.round(n.feelsLikeTemperature.degrees) + '° · wind ' + Math.round(n.wind.speed.value) + ' ' + esc(n.wind.direction && n.wind.direction.cardinal ? n.wind.direction.cardinal.replace(/_/g, '').replace('NORTH', 'N').replace('SOUTH', 'S').replace('EAST', 'E').replace('WEST', 'W') : '') + ' · ' + n.relativeHumidity + '% RH</div><div class="hero-s"><span class="live-dot"></span> Live</div></div>';
+      var box = $('#gwxbox'); if (!box) return;
+      var good = w.hours.filter(function (h) { return h.isDaytime && CIQ.sprayHour(h).rating === 'good'; });
+      box.innerHTML = (w.hours.length ? '<div class="card"><div class="row"><h3 class="grow">Next 24 hours · spray window</h3><span class="tiny muted"><span class="live-dot"></span> Google Weather</span></div>' +
+        '<p class="small" style="margin:2px 0 8px">' + (good.length ? '<b>Best window:</b> ' + new Date(good[0].interval.startTime).toLocaleTimeString('en-US', { hour: 'numeric' }) + ' (' + good.length + ' good daylight hours)' : '<b>No good daylight spray hours</b> in the next 24.') + '</p>' + CIQ.hourStrip(w.hours) + '</div>' : '') + CIQ.safetyCard(w);
+    }).catch(function () {});
+  }
 
   var cartName = function (c) { return { full: t('Full'), ninety: t('90 degree'), path_only: t('Cart path only'), no_carts: t('No carts') }[c] || c; };
   var READ = { green_speed: ['Green speed', 'ft'], moisture: ['Soil moisture', '%'], clippings: ['Clippings', 'L'], firmness: ['Firmness', ''], soil_temp: ['Soil temp', '°F'], other: ['Other', ''] };

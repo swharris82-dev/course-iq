@@ -21,8 +21,9 @@
       html += '<h2 class="sec">Nutrients this year (lb per 1,000 ft²)</h2><div class="card scroll"><table class="t"><tr><th>Area</th><th class="n">N</th><th class="n">P₂O₅</th><th class="n">K₂O</th></tr>' +
         A.nutrients.map(function (n) { return '<tr><td>' + esc(n.name) + '</td><td class="n"><b>' + n.n + '</b></td><td class="n">' + n.p + '</td><td class="n">' + n.k + '</td></tr>'; }).join('') + '</table></div>';
       if (A.spend.length) html += '<h2 class="sec">Product spend this year</h2><div class="card">' + A.spend.map(function (s) { return '<div class="row small" style="padding:4px 0"><span class="pill ' + (TCOL[s.type] || '') + '">' + esc(TYPES[s.type] || s.type) + '</span><span class="grow"></span><b>' + C.money(s.cost) + '</b></div>'; }).join('') + '</div>';
-      main.innerHTML = html;
+      main.innerHTML = html.replace('<h2 class="sec">PGR timing', '<div id="sprayhrs"></div><h2 class="sec">PGR timing');
       $$('[data-app]', main).forEach(function (el) { el.onclick = function () { C.go('/spray/' + el.dataset.app); }; });
+      if (C.gwx) C.gwx().then(function (w) { if (w && w.hours.length && $('#sprayhrs')) $('#sprayhrs').innerHTML = '<h2 class="sec">Spray window · next 24 hours</h2><div class="card">' + C.hourStrip(w.hours) + '</div>'; }).catch(function () {});
     }).catch(C.fail);
   }, 'spray');
 

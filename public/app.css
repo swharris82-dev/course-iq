@@ -187,3 +187,33 @@ body.mapmode main{max-width:none;padding:0}
 nav.tabs button span{font-size:11px}
 /* while measuring or tracing, taps go to the map, not to the shapes and pins under them */
 #cmap.xhair .leaflet-marker-icon,#cmap.xhair .leaflet-interactive{pointer-events:none!important}
+
+/* V2: hero, hourly strip, crew safety */
+.hero{position:relative;border-radius:22px;overflow:hidden;margin:0 0 14px;color:#fff;min-height:190px;background:radial-gradient(120% 120% at 80% 0%,#2E7D4F 0%,#1E4D36 45%,#0f2a1c 100%);box-shadow:0 18px 40px -22px rgba(10,40,24,.7)}
+.hero video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity 1.4s ease}
+.hero video.on{opacity:1}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,26,16,.15) 0%,rgba(8,26,16,.55) 60%,rgba(8,26,16,.8) 100%)}
+.hero-topo{position:absolute;inset:-20%;opacity:.25;background:repeating-radial-gradient(ellipse at 70% 30%,transparent 0 22px,rgba(220,194,124,.55) 23px,transparent 24px);animation:heroDrift 22s linear infinite alternate}
+@keyframes heroDrift{to{transform:translate(-6%,4%) rotate(6deg)}}
+.hero-in{position:relative;z-index:2;padding:16px 16px 14px}
+.hero-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.hero-g{font-family:var(--serif);font-size:24px;font-weight:700;line-height:1.1}
+.hero-d{font-size:13px;color:#CFE3D5;margin-top:2px}
+.hero-wx{display:flex;align-items:center;gap:12px;margin-top:18px}
+.hero-wx .big{font-size:46px;font-weight:800;line-height:1;letter-spacing:-1px}
+.hero-s{font-size:13px;color:#DCEBE1;margin-top:3px}
+.hero-cr{position:absolute;right:10px;bottom:6px;font-size:10px;color:rgba(255,255,255,.6)}
+.hrs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scroll-snap-type:x mandatory}
+.hr{position:relative;min-width:58px;scroll-snap-align:start;text-align:center;background:var(--inset);border:1px solid var(--edge);border-radius:12px;padding:6px 2px 9px;font-size:12px}
+.hr b{display:block;font-size:15px}
+.hr i{position:absolute;left:8px;right:8px;bottom:3px;height:3px;border-radius:3px;background:#2BB673}
+.hr.fair i{background:#E3B341}.hr.poor i{background:#D9452F}.hr.poor{opacity:.85}
+.safety{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:8px}
+.sf{border-radius:12px;padding:10px;border:1px solid var(--edge);background:var(--inset)}
+.sf span{display:block;font-size:11.5px;font-weight:800;color:var(--dim);text-transform:uppercase;letter-spacing:.4px}
+.sf b{display:block;font-size:20px;margin:2px 0}
+.sf small{font-size:12px;color:var(--mid)}
+.sf.g{background:#EEF8F1;border-color:#BFE0CB}.sf.g b{color:#1F6E43}
+.sf.a{background:#FBF4E4;border-color:#EED7A8}.sf.a b{color:#8A5A0B}
+.sf.r{background:#FDEEEC;border-color:#F0C2BD}.sf.r b{color:#9A2A23}
+.wx .d svg{display:block;margin:2px auto}

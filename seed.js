@@ -13,6 +13,8 @@ function defaults() {
   set('pgr_gdd_default', '200');      // GDD (C) between trinexapac apps on bentgrass greens; edit per product
   set('dollar_spot_threshold', '20'); // Smith-Kerns probability, percent
   set('fiscal_start_month', '1');
+  set('flyover_address', '4200 Country Club Blvd, Little Rock, AR 72207');
+  set('flyover_video_id', 'UNBu-rxgDg8BTeFncD5DOy'); // requested from Google Aerial View 2026-12-02
   set('ingest_key', require('crypto').randomBytes(18).toString('hex'));
 
   if (!db.prepare('SELECT COUNT(*) c FROM areas').get().c) {

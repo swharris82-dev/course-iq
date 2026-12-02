@@ -5,8 +5,8 @@
   var esc = C.esc, t = window.t, $ = C.$, $$ = C.$$;
   var KIND_COL = { greens: '#2BB673', tees: '#7DCB4B', fairways: '#4E9F3D', rough: '#8C9B3A', bunkers: '#E8D49A', practice: '#36A0A8', grounds: '#B07AA1', tennis: '#4A90D9', other: '#9AA5A0' };
   var MODES = [['kind', 'Type'], ['spray', 'Days since spray'], ['pgr', 'PGR timing'], ['n', 'Nitrogen YTD'], ['labor', 'Labor $ / acre']];
-  var LAYERS = [['drone', 'Drone'], ['areas', 'Areas'], ['holes', 'Holes'], ['moisture', 'Moisture'], ['notes', 'Notes'], ['irrigation', 'Irrigation'], ['crew', 'Crew']];
-  var st = { mode: 'kind', on: { areas: true, holes: true, moisture: true, notes: true, irrigation: true, crew: true } };
+  var LAYERS = [['drone', 'Drone'], ['slope', 'Slope'], ['low', 'Low spots'], ['areas', 'Areas'], ['holes', 'Holes'], ['moisture', 'Moisture'], ['notes', 'Notes'], ['irrigation', 'Irrigation'], ['crew', 'Crew']];
+  var st = { mode: 'kind', on: { slope: false, low: false, areas: true, holes: true, moisture: true, notes: true, irrigation: true, crew: true } };
   try { Object.assign(st, JSON.parse(localStorage.getItem('ciq_map') || '{}')); } catch (e) {}
   var save = function () { try { localStorage.setItem('ciq_map', JSON.stringify({ mode: st.mode, on: st.on })); } catch (e) {} };
 
@@ -30,7 +30,7 @@
   function legend(data) {
     var g = function (stops, a, b) { return '<div style="height:8px;border-radius:4px;background:linear-gradient(90deg,' + stops.join(',') + ')"></div><div class="row tiny"><span class="grow">' + a + '</span><span>' + b + '</span></div>'; };
     var mo = st.on.moisture && data.moisture.length ? '<div class="tiny" style="margin-top:4px">Moisture: <i class="dot" style="background:#D9452F"></i> under 15% <i class="dot" style="background:#E8A33B"></i> 15–20 <i class="dot" style="background:#1FA05A"></i> 20–32 <i class="dot" style="background:#2F78B7"></i> wet</div>' : '';
-    return legendBody(data) + mo;
+    return legendBody(data) + mo + (st.on.slope && data.slope && document.querySelector('main')._slopeLegend ? document.querySelector('main')._slopeLegend() : '');
   }
   function legendBody(data) {
     var g = function (stops, a, b) { return '<div style="height:8px;border-radius:4px;background:linear-gradient(90deg,' + stops.join(',') + ')"></div><div class="row tiny"><span class="grow">' + a + '</span><span>' + b + '</span></div>'; };
@@ -50,7 +50,10 @@
       '<div class="row" style="gap:6px"><select id="mode">' + MODES.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === st.mode ? ' selected' : '') + '>Color: ' + m[1] + '</option>'; }).join('') + '</select><select id="hole"><option value="">' + t('Hole') + '…</option></select></div><div id="legend" class="mlegend"></div></div>' +
       '<div class="mside"><button id="loc" title="My location">◎</button><button id="meas" title="Measure">📏</button>' + (C.isMgr() ? '<button id="draw" title="Trace an area">✏️</button>' : '') + '<button id="drop" title="Add here">＋</button><button id="go3d" title="3D view" style="font-size:14px;font-weight:800">3D</button><button id="fit" title="Whole course">⤢</button><button id="data" title="Weather, readings, irrigation">☰</button></div>' +
       '<div id="mpanel" class="mpanel" hidden></div>';
-    var init = function () { if (!window.L) return setTimeout(init, 150); C.api('/api/map').then(build).catch(C.fail); };
+    var init = function () {
+      if (!window.L) return setTimeout(init, 150);
+      Promise.all([C.api('/api/map'), C.api('/api/map/slope').catch(function () { return {}; })]).then(function (r) { r[0].slope = r[1].data; r[0].slopeJob = r[1].job; build(r[0]); }).catch(C.fail);
+    };
     init();
 
     function build(data) {
@@ -59,6 +62,20 @@
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Imagery © Esri, Maxar' }).addTo(m);
       var groups = {}; LAYERS.forEach(function (l) { groups[l[0]] = L.layerGroup(); });
       // Drone orthomosaic: an XYZ tile link from DroneDeploy, Pix4D, OpenDroneMap or similar, saved in Settings.
+      /* lidar slope: a colored grid, and pins where water collects */
+      var SLOPE = [[0, '#2BB673'], [2, '#9BD36A'], [5, '#F1D04B'], [10, '#F08A3C'], [20, '#D9452F'], [35, '#7A2E8E']];
+      var slopeCol = function (v) { for (var i = SLOPE.length - 1; i >= 0; i--) if (v >= SLOPE[i][0]) return SLOPE[i][1]; return SLOPE[0][1]; };
+      if (data.slope) {
+        var sd = data.slope, cv = document.createElement('canvas'); cv.width = sd.nx; cv.height = sd.ny;
+        var cx = cv.getContext('2d');
+        for (var j = 0; j < sd.ny; j++) for (var i = 0; i < sd.nx; i++) { var v = sd.slope[j * sd.nx + i]; if (v == null) continue; cx.fillStyle = slopeCol(v); cx.fillRect(i, sd.ny - 1 - j, 1, 1); }
+        L.imageOverlay(cv.toDataURL(), sd.bounds, { opacity: .55, className: 'slopeimg' }).addTo(groups.slope);
+        sd.low.forEach(function (p) {
+          L.circleMarker([p.lat, p.lng], { radius: 5 + Math.min(6, p.depth_cm / 10), color: '#fff', weight: 1.5, fillColor: '#2F78B7', fillOpacity: .85 })
+            .bindPopup('<b>Low spot</b><br>About ' + p.depth_cm + ' cm below the ground around it. Water may sit here after rain.').addTo(groups.low);
+        });
+      }
+      main._slopeLegend = function () { return '<div style="margin-top:4px" class="tiny">Slope: ' + SLOPE.map(function (x, k) { return '<i class="dot" style="background:' + x[1] + '"></i> ' + x[0] + (k === SLOPE.length - 1 ? '%+' : '') + ' '; }).join('') + '</div>'; };
       if (data.drone) L.tileLayer(data.drone.url, { maxZoom: 23, maxNativeZoom: 22, opacity: data.drone.opacity, attribution: 'Drone imagery' + (data.drone.date ? ' ' + data.drone.date : '') }).addTo(groups.drone);
       else if ($('[data-l=drone]')) $('[data-l=drone]').style.display = 'none';
       if ($('#go3d')) $('#go3d').onclick = function () { C.go('/map3d'); };
@@ -124,7 +141,8 @@
       });
       LAYERS.forEach(function (l) { if (st.on[l[0]]) groups[l[0]].addTo(m); });
       $$('[data-l]').forEach(function (b) {
-        b.onclick = function () { var k = b.dataset.l; st.on[k] = !st.on[k]; b.classList.toggle('on', st.on[k]); st.on[k] ? groups[k].addTo(m) : m.removeLayer(groups[k]); save(); };
+        b.onclick = function () { var k = b.dataset.l; st.on[k] = !st.on[k]; b.classList.toggle('on', st.on[k]); st.on[k] ? groups[k].addTo(m) : m.removeLayer(groups[k]); save(); $('#legend').innerHTML = legend(data);
+          if (k === 'slope' && st.on.slope && !data.slope) slopePanel(); };
       });
       $('#mode').onchange = function () { st.mode = this.value; save(); if (!st.on.areas) { st.on.areas = true; groups.areas.addTo(m); $('[data-l=areas]').classList.add('on'); } drawAreas(); };
       var importOsm = function () {
@@ -148,16 +166,35 @@
         var p = panel('<h3>' + esc(a.name) + '</h3><div class="small muted">' + esc([a.grass, a.hoc && 'HOC ' + a.hoc].filter(Boolean).join(' · ')) + '</div>' +
           '<div class="kpis" style="margin:10px 0"><div class="kpi"><b>' + C.num(a.acres, 2) + '</b><span>acres' + (a.measured != null && Math.abs(a.measured - a.acres) > 0.01 ? ' · map says ' + C.num(a.measured, 2) : a.measured != null ? ' · measured' : '') + '</span></div>' +
           '<div class="kpi"><b>' + C.num(a.n_ytd, 2) + '</b><span>lb N / 1,000 this year</span></div><div class="kpi"><b>' + (a.cost_per_acre != null ? C.money(a.cost_per_acre) : '—') + '</b><span>labor $ / acre YTD</span></div></div>' +
+          (function () { var sa = data.slope && data.slope.areas.find(function (x) { return x.id === a.id; }); return sa ? '<p class="small"><b>Slope:</b> average ' + sa.avg + '%, steepest ' + sa.max + '%' + (sa.steep_pct ? ', ' + sa.steep_pct + '% of it 15% or steeper (mow with care)' : '') + '</p>' : ''; })() +
           '<p class="small"><b>Last spray:</b> ' + (a.last_spray ? esc(a.last_spray.products) + ' · ' + a.last_spray.days + ' days ago' : 'none logged') + '<br><b>Next:</b> ' + (a.next_spray ? esc(a.next_spray.title || 'planned') + ' · ' + esc(C.dayName(a.next_spray.day)) : 'nothing planned') + '</p>' +
           (a.pgr ? '<div class="small"><b>PGR</b> ' + esc(a.pgr.product) + ': ' + a.pgr.gdd + ' / ' + a.pgr.target + ' GDD</div><div class="bar ' + (a.pgr.pct >= 100 ? 'r' : a.pgr.pct >= 80 ? 'a' : '') + '"><i style="width:' + a.pgr.pct + '%"></i></div>' : '') +
           '<div class="btns" style="margin-top:10px">' + (C.isMgr() ? '<a class="btn sm" href="#/spray/new?area=' + a.id + '">Plan a spray here</a><button class="btn sm ghost" id="tr">✏️ Edit shape</button>' : '') + (a.last_spray ? '<a class="btn sm ghost" href="#/spray/' + a.last_spray.id + '">Last spray</a>' : '') + '</div>');
         if ($('#tr', p)) $('#tr', p).onclick = function () { startDraw(a); };
       }
+      function slopePanel() {
+        var j = data.slopeJob || {};
+        var p = panel('<h3>Lidar slope map</h3><p class="small">Ground shape from USGS lidar (about 1 meter detail): slope across the course, low spots where water sits, and every green measured for slope and how much of it can take a hole.</p>' +
+          (j.running ? '<p class="small"><b>Building…</b> ' + j.done + ' of ' + j.total + ' points</p>' : (C.isMgr() ? '<button class="btn" id="bs">Build the slope map</button><p class="tiny muted">Takes about a minute or two.</p>' : '<p class="small muted">Ask the superintendent to build it.</p>')));
+        if ($('#bs', p)) $('#bs', p).onclick = function () {
+          C.api('/api/map/slope/build', { body: {} }).then(function () {
+            var poll = setInterval(function () {
+              C.api('/api/map/slope').then(function (r) {
+                if (!$('#mpanel') || $('#mpanel').hidden) return clearInterval(poll);
+                if (r.job.running) $('#mpanel').innerHTML = '<h3>Building the slope map…</h3><div class="bar"><i style="width:' + Math.round(100 * r.job.done / Math.max(1, r.job.total)) + '%;animation:none"></i></div><p class="small">' + r.job.done + ' of ' + r.job.total + ' lidar points</p>';
+                else { clearInterval(poll); if (r.job.error) panel('<h3>Slope map failed</h3><p class="small">' + esc(r.job.error) + '</p>'); else { st.on.slope = true; save(); C.render(); } }
+              });
+            }, 2500);
+          }).catch(C.fail);
+        };
+      }
+      var greenSlope = function (n) { return data.slope && data.slope.greens.find(function (g) { return g.hole === n; }); };
       function holePanel(h) {
         var mo = data.moisture.filter(function (r) { return Math.abs(r.lat - h.green_lat) < 0.0002 && Math.abs(r.lng - h.green_lng) < 0.0002; })[0];
         var sp = data.speed.filter(function (r) { var mm = /(\d{1,2})/.exec(r.spot || ''); return mm && +mm[1] === h.number; })[0];
         var dist = h.tee_lat != null ? yd(L.latLng(h.tee_lat, h.tee_lng).distanceTo([h.green_lat, h.green_lng])) : null;
         panel('<h3>' + t('Hole') + ' ' + h.number + ' · par ' + h.par + '</h3><div class="kpis" style="margin:8px 0"><div class="kpi"><b>' + (h.yards || dist || '—') + '</b><span>yards' + (dist && !h.yards ? ' (tee to green on the map)' : '') + '</span></div>' +
+          (function () { var g = greenSlope(h.number); return g ? '<div class="kpi"><b>' + g.pinnable_pct + '%</b><span>of green under 3% slope (pinnable)</span></div><div class="kpi"><b>' + g.avg + '%</b><span>avg slope · max ' + g.max + '% · ' + (g.relief_in != null ? g.relief_in + '" fall' : '') + '</span></div>' : ''; })() +
           '<div class="kpi"><b>' + (mo ? C.num(mo.value, 1) + '%' : '—') + '</b><span>green moisture</span></div><div class="kpi"><b>' + (sp ? sp.value : '—') + '</b><span>green speed</span></div>' + (h.green_sqft ? '<div class="kpi"><b>' + C.num(h.green_sqft, 0) + '</b><span>green ft²</span></div>' : '') + '</div>' + (h.notes ? '<p class="small">' + esc(h.notes) + '</p>' : ''));
       }
 

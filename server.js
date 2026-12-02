@@ -197,6 +197,8 @@ require('./course').mount(app, ctx);
 require('./reports').mount(app, ctx);
 require('./map').mount(app, ctx);
 require('./osm').mount(app, ctx);
+require('./google').mount(app, ctx);
+require('./slope').mount(app, ctx);
 
 /* ================= BACKUP AND RESTORE ================= */
 app.get('/api/admin/backup', auth, role('super'), async (req, res) => {
