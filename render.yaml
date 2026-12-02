@@ -3,6 +3,7 @@ services:
   - type: web
     name: course-iq
     runtime: node
+    region: virginia        # same region as Clubhouse IQ
     plan: starter            # a disk needs a paid plan; free plans wipe data on restart
     buildCommand: npm install
     startCommand: npm start
