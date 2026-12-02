@@ -48,7 +48,7 @@
     main.innerHTML = '<div id="cmap"></div>' +
       '<div class="mtop"><div class="mchips">' + LAYERS.map(function (l) { return '<button data-l="' + l[0] + '" class="' + (st.on[l[0]] ? 'on' : '') + '">' + t(l[1]) + '</button>'; }).join('') + '</div>' +
       '<div class="row" style="gap:6px"><select id="mode">' + MODES.map(function (m) { return '<option value="' + m[0] + '"' + (m[0] === st.mode ? ' selected' : '') + '>Color: ' + m[1] + '</option>'; }).join('') + '</select><select id="hole"><option value="">' + t('Hole') + '…</option></select></div><div id="legend" class="mlegend"></div></div>' +
-      '<div class="mside"><button id="loc" title="My location">◎</button><button id="meas" title="Measure">📏</button>' + (C.isMgr() ? '<button id="draw" title="Trace an area">✏️</button>' : '') + '<button id="drop" title="Add here">＋</button><button id="fit" title="Whole course">⤢</button><button id="data" title="Weather, readings, irrigation">☰</button></div>' +
+      '<div class="mside"><button id="loc" title="My location">◎</button><button id="meas" title="Measure">📏</button>' + (C.isMgr() ? '<button id="draw" title="Trace an area">✏️</button>' : '') + '<button id="drop" title="Add here">＋</button><button id="go3d" title="3D view" style="font-size:14px;font-weight:800">3D</button><button id="fit" title="Whole course">⤢</button><button id="data" title="Weather, readings, irrigation">☰</button></div>' +
       '<div id="mpanel" class="mpanel" hidden></div>';
     var init = function () { if (!window.L) return setTimeout(init, 150); C.api('/api/map').then(build).catch(C.fail); };
     init();
@@ -60,8 +60,8 @@
       var groups = {}; LAYERS.forEach(function (l) { groups[l[0]] = L.layerGroup(); });
       // Drone orthomosaic: an XYZ tile link from DroneDeploy, Pix4D, OpenDroneMap or similar, saved in Settings.
       if (data.drone) L.tileLayer(data.drone.url, { maxZoom: 23, maxNativeZoom: 22, opacity: data.drone.opacity, attribution: 'Drone imagery' + (data.drone.date ? ' ' + data.drone.date : '') }).addTo(groups.drone);
-      else $('[data-l=drone]').style.display = 'none';
-      $('#go3d').onclick = function () { C.go('/map3d'); };
+      else if ($('[data-l=drone]')) $('[data-l=drone]').style.display = 'none';
+      if ($('#go3d')) $('#go3d').onclick = function () { C.go('/map3d'); };
       var traced = data.areas.filter(function (a) { return a.geo; });
       if (data.bounds) m.fitBounds(data.bounds); else if (traced.length) m.fitBounds(L.latLngBounds([].concat.apply([], traced.map(function (a) { return [].concat.apply([], a.geo.map(function (p) { return p.map(function (x) { return [x[1], x[0]]; }); })); })))); else m.setView(data.center, 16);
       var fitAll = function () { if (data.bounds) m.fitBounds(data.bounds); else m.setView(data.center, 16); };
