@@ -5,7 +5,7 @@
   var esc = C.esc, t = window.t, $ = C.$, $$ = C.$$;
   var KIND_COL = { greens: '#2BB673', tees: '#7DCB4B', fairways: '#4E9F3D', rough: '#8C9B3A', bunkers: '#E8D49A', practice: '#36A0A8', grounds: '#B07AA1', tennis: '#4A90D9', other: '#9AA5A0' };
   var MODES = [['kind', 'Type'], ['spray', 'Days since spray'], ['pgr', 'PGR timing'], ['n', 'Nitrogen YTD'], ['labor', 'Labor $ / acre']];
-  var LAYERS = [['areas', 'Areas'], ['holes', 'Holes'], ['moisture', 'Moisture'], ['notes', 'Notes'], ['irrigation', 'Irrigation'], ['crew', 'Crew']];
+  var LAYERS = [['drone', 'Drone'], ['areas', 'Areas'], ['holes', 'Holes'], ['moisture', 'Moisture'], ['notes', 'Notes'], ['irrigation', 'Irrigation'], ['crew', 'Crew']];
   var st = { mode: 'kind', on: { areas: true, holes: true, moisture: true, notes: true, irrigation: true, crew: true } };
   try { Object.assign(st, JSON.parse(localStorage.getItem('ciq_map') || '{}')); } catch (e) {}
   var save = function () { try { localStorage.setItem('ciq_map', JSON.stringify({ mode: st.mode, on: st.on })); } catch (e) {} };
@@ -58,6 +58,10 @@
       L.control.zoom({ position: 'bottomleft' }).addTo(m);
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Imagery © Esri, Maxar' }).addTo(m);
       var groups = {}; LAYERS.forEach(function (l) { groups[l[0]] = L.layerGroup(); });
+      // Drone orthomosaic: an XYZ tile link from DroneDeploy, Pix4D, OpenDroneMap or similar, saved in Settings.
+      if (data.drone) L.tileLayer(data.drone.url, { maxZoom: 23, maxNativeZoom: 22, opacity: data.drone.opacity, attribution: 'Drone imagery' + (data.drone.date ? ' ' + data.drone.date : '') }).addTo(groups.drone);
+      else $('[data-l=drone]').style.display = 'none';
+      $('#go3d').onclick = function () { C.go('/map3d'); };
       var traced = data.areas.filter(function (a) { return a.geo; });
       if (data.bounds) m.fitBounds(data.bounds); else if (traced.length) m.fitBounds(L.latLngBounds([].concat.apply([], traced.map(function (a) { return [].concat.apply([], a.geo.map(function (p) { return p.map(function (x) { return [x[1], x[0]]; }); })); })))); else m.setView(data.center, 16);
       var fitAll = function () { if (data.bounds) m.fitBounds(data.bounds); else m.setView(data.center, 16); };

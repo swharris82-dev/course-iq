@@ -126,7 +126,7 @@ app.put('/api/users/:id', auth, role('super'), (req, res) => {
 
 /* ================= SETTINGS ================= */
 const SETTING_KEYS = ['club_name', 'club_city', 'lat', 'lng', 'gdd_base', 'state', 'super_name', 'super_license',
-  'members_message', 'areas_estimated', 'kiosk_pin_required', 'ingest_key', 'pgr_gdd_default', 'dollar_spot_threshold', 'fiscal_start_month'];
+  'members_message', 'areas_estimated', 'google_maps_key', 'drone_tiles_url', 'drone_opacity', 'drone_date', 'kiosk_pin_required', 'ingest_key', 'pgr_gdd_default', 'dollar_spot_threshold', 'fiscal_start_month'];
 app.get('/api/settings', auth, (req, res) => {
   const out = {};
   SETTING_KEYS.forEach(k => { out[k] = getSetting(k, ''); });

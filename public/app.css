@@ -159,6 +159,8 @@ table.t td.n,table.t th.n{text-align:right}
 body.mapmode main{max-width:none;padding:0}
 #cmap{position:fixed;left:0;right:0;top:calc(58px + env(safe-area-inset-top,0px));bottom:calc(var(--nav-h) + var(--safe-b));z-index:1;background:#203024}
 #cmap.xhair{cursor:crosshair}
+#c3d{position:fixed;left:0;right:0;top:calc(58px + env(safe-area-inset-top,0px));bottom:calc(var(--nav-h) + var(--safe-b));z-index:1;background:#0b1a12}
+#c3d .cesium-viewer-bottom{bottom:4px}
 .mtop{position:fixed;z-index:20;top:calc(66px + env(safe-area-inset-top,0px));left:8px;right:62px;display:flex;flex-direction:column;gap:6px;pointer-events:none}
 .mtop > *{pointer-events:auto}
 .mchips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}

@@ -63,7 +63,9 @@ function mapData() {
     crew: db.prepare(`SELECT a.id, a.lat, a.lng, a.status, a.started_at, s.name, t.name task, t.color, e.tag FROM assignments a JOIN boards b ON b.id=a.board_id
       LEFT JOIN staff s ON s.id=a.staff_id LEFT JOIN task_types t ON t.id=a.task_id LEFT JOIN equipment e ON e.id=a.equipment_id
       WHERE b.day=? AND a.lat IS NOT NULL AND a.status IN ('working','done') ORDER BY a.started_at DESC`).all(today()),
-    risks: require('./weather').risks(today()) || []
+    risks: require('./weather').risks(today()) || [],
+    has3d: !!getSetting('google_maps_key', ''),
+    drone: getSetting('drone_tiles_url', '') ? { url: getSetting('drone_tiles_url'), opacity: +getSetting('drone_opacity', '1') || 1, date: getSetting('drone_date', '') } : null
   };
 }
 
@@ -84,6 +86,13 @@ function mount(app, { auth, manager }) {
       setSetting('areas_estimated', '0');
     }
     res.json({ acres, polygons: polys.length });
+  });
+
+  // The 3D view needs the Google key in the browser; Google limits it to this site by referrer.
+  app.get('/api/map3d', auth, (req, res) => {
+    const d = mapData();
+    res.json({ key: getSetting('google_maps_key', ''), center: d.center, bounds: d.bounds, holes: d.holes,
+      areas: d.areas.filter(a => a.geo).map(a => ({ id: a.id, name: a.name, kind: a.kind, geo: a.geo })) });
   });
 
   app.put('/api/map/view', auth, manager, (req, res) => {

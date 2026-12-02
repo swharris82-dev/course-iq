@@ -128,7 +128,7 @@ npm run demo              # demo mode: sample crew, fleet, sprays, and the cours
    - **Products:** EPA numbers from the labels
    - **Crew › Shop TV & kiosk:** the links for the shop TV and the kiosk tablet
 
-**Android:** `android/` builds the same wrapper as Clubhouse IQ, pointed at `https://course-iq.onrender.com/`. Change `APP_URL` in `android/app/build.gradle` if the address is different.
+**Android:** `android/` builds the same wrapper as Clubhouse IQ, pointed at `https://course-iq-sq3q.onrender.com/`. Change `APP_URL` in `android/app/build.gradle` if the address is different.
 
 ## Environment
 
