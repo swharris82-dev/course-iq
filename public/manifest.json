@@ -1,0 +1,2 @@
+{ "name": "Course IQ", "short_name": "Course IQ", "start_url": "/", "display": "standalone", "background_color": "#EEF2EC", "theme_color": "#143826",
+  "icons": [{ "src": "/crest.png", "sizes": "512x512", "type": "image/png" }] }

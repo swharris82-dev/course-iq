@@ -1,0 +1,25 @@
+# Render Blueprint for Course IQ. In Render: New > Blueprint > pick this repo.
+services:
+  - type: web
+    name: course-iq
+    runtime: node
+    plan: starter            # a disk needs a paid plan; free plans wipe data on restart
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/config
+    autoDeploy: true
+    disk:
+      name: course-iq-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /var/data
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TZ_NAME
+        value: America/Chicago
+      - key: GEMINI_API_KEY      # aistudio.google.com. Runs photo diagnosis and the briefing.
+        sync: false
+      - key: ANTHROPIC_API_KEY   # optional backup AI
+        sync: false

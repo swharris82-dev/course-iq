@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Course IQ · Job Board</title>
+<link rel="icon" href="/crest.png">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=Libre+Caslon+Text:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{--pine:#143826;--brass:#DCC27C}
+*{box-sizing:border-box}body{margin:0;background:#0E2419;color:#EAF2EC;font-family:Figtree,system-ui,sans-serif}
+.top{display:flex;align-items:center;gap:18px;padding:18px 28px;background:#0A1C13;border-bottom:3px solid #B8963E}
+.top img{height:60px}.top h1{margin:0;font-family:'Libre Caslon Text',Georgia,serif;font-size:32px}.top .d{color:#A9C2B1;font-size:18px}
+.wx{margin-left:auto;text-align:right;font-size:18px}.wx b{font-size:34px;color:var(--brass)}
+.info{display:flex;gap:12px;flex-wrap:wrap;padding:14px 28px}.info span{background:#173A28;border:1px solid #2B5A40;padding:8px 14px;border-radius:12px;font-size:20px;font-weight:700}
+.msg{margin:0 28px 10px;padding:14px 18px;border-radius:14px;background:#1E4D36;font-size:22px;line-height:1.35}.msg .es{color:#CFE3D5;font-style:italic;margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px;padding:6px 28px 28px}
+.job{background:#132F21;border-radius:16px;border-left:12px solid #2E7D4F;padding:14px 18px;display:flex;gap:14px;align-items:center}
+.job .n{font-size:26px;font-weight:800}.job .t{font-size:24px;font-weight:700;color:#E6F2E9}.job .t .es{color:#9FC8AE;font-size:20px;font-weight:600}.job .x{color:#A9C2B1;font-size:18px;margin-top:2px}
+.job .st{margin-left:auto;font-size:18px;font-weight:800;padding:6px 12px;border-radius:99px;background:#2B5A40;white-space:nowrap}
+.job.working{background:#1C4630}.job.working .st{background:#2E9E5E}.job.done{opacity:.5}.job.done .st{background:#456}
+.down{margin:0 28px 20px;padding:12px 16px;border-radius:12px;background:#5A1E1A;font-size:20px}
+.foot{position:fixed;bottom:8px;right:16px;color:#6E8F78;font-size:14px}
+/* kiosk */
+.kiosk{max-width:560px;margin:30px auto;padding:20px;text-align:center}
+.kiosk input{font-size:44px;letter-spacing:14px;text-align:center;width:260px;padding:10px;border-radius:14px;border:0}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px auto;width:320px}
+.pad button,.kbtn{font:inherit;font-size:30px;font-weight:800;padding:18px;border-radius:16px;border:0;background:#1E4D36;color:#fff;cursor:pointer}
+.kbtn{font-size:22px;padding:14px 20px;background:#B8963E}
+.kjob{background:#132F21;border-radius:14px;padding:14px;margin:10px 0;display:flex;align-items:center;gap:12px;text-align:left;font-size:20px}
+.kjob button{margin-left:auto;font:inherit;font-weight:800;font-size:20px;padding:12px 18px;border-radius:12px;border:0;background:#2E9E5E;color:#fff}
+.kjob button.f{background:#B8963E}
+.err{color:#FFB4A8;font-size:22px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), K = q.get('k'), KIOSK = q.get('mode') === 'kiosk';
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var clock = function (ts) { return ts ? new Date(ts.replace(' ', 'T') + 'Z').toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; };
+  var app = document.getElementById('app');
+  var CART = { full: 'Carts: full / Carros: libre', ninety: 'Carts: 90° / Carros: 90 grados', path_only: 'Cart path only / Solo camino', no_carts: 'No carts / Sin carros' };
+
+  function board() {
+    fetch('/api/public/board?k=' + encodeURIComponent(K)).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.error) { app.innerHTML = '<p class="err" style="padding:30px">' + esc(d.error) + '</p>'; return; }
+      var w = d.weather, c = d.conditions;
+      var now = new Date();
+      var html = '<div class="top"><img src="/crest.png"><div><h1>' + esc(d.club) + '</h1><div class="d">' + now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) + ' · ' + now.toLocaleDateString('es-MX', { weekday: 'long' }) + '</div></div>' +
+        (w ? '<div class="wx"><b>' + Math.round(w.hi_f) + '° / ' + Math.round(w.lo_f) + '°</b><br>' + (w.rain_in >= 0.01 ? 'Rain / lluvia ' + w.rain_in + '" · ' : '') + 'Wind / viento ' + Math.round(w.wind_mph || 0) + ' mph</div>' : '') + '</div>';
+      d.boards.forEach(function (b) {
+        html += '<div class="info"><span>' + esc(b.title) + '</span>' + (b.hole_loc ? '<span>⛳ Holes / hoyos: ' + esc(b.hole_loc) + '</span>' : '') + (b.tee_loc ? '<span>Tees: ' + esc(b.tee_loc) + '</span>' : '') +
+          (b.mow_pattern ? '<span>Pattern / patrón: ' + esc(b.mow_pattern) + '</span>' : '') + (c ? '<span>' + esc(CART[c.carts] || c.carts) + '</span>' : '') + '</div>';
+        if (b.notes || b.notes_es) html += '<div class="msg">' + esc(b.notes) + (b.notes_es ? '<div class="es">' + esc(b.notes_es) + '</div>' : '') + '</div>';
+        html += '<div class="grid">' + b.jobs.map(function (a) {
+          var st = a.status === 'working' ? 'Working · ' + clock(a.started_at) : a.status === 'done' ? 'Done ✓' : a.status === 'skipped' ? 'Skipped' : '';
+          return '<div class="job ' + a.status + '" style="border-left-color:' + esc(a.task_color || '#2E7D4F') + '"><div><div class="n">' + esc(a.staff_name || '—') + '</div>' +
+            '<div class="t">' + esc(a.task_name || a.task_text) + (a.task_name_es ? ' <span class="es">/ ' + esc(a.task_name_es) + '</span>' : '') + '</div>' +
+            '<div class="x">' + esc([a.area_name, a.eq_tag && (a.eq_tag + (a.eq_status === 'down' ? ' (DOWN)' : '')), a.notes].filter(Boolean).join(' · ')) + '</div></div>' + (st ? '<div class="st">' + st + '</div>' : '') + '</div>';
+        }).join('') + '</div>';
+      });
+      if (!d.boards.length) html += '<p style="padding:30px;font-size:26px">No board posted yet today. / Todavía no hay pizarra para hoy.</p>';
+      if (d.down.length) html += '<div class="down">⛔ Down / parado: ' + d.down.map(function (e) { return '<b>' + esc(e.tag) + '</b> ' + esc(e.name) + (e.status_note ? ' (' + esc(e.status_note) + ')' : ''); }).join(' · ') + '</div>';
+      html += '<div class="foot">Course IQ · updated ' + now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '</div>';
+      app.innerHTML = html;
+    }).catch(function () {});
+  }
+
+  // Kiosk: PIN to clock in or out, then start and finish jobs.
+  var pin = '';
+  function kiosk(msg) {
+    app.innerHTML = '<div class="top"><img src="/crest.png"><div><h1>Clock in / Entrada</h1><div class="d">' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + '</div></div></div>' +
+      '<div class="kiosk">' + (msg || '') + '<p style="font-size:22px">Enter your PIN · Escribe tu PIN</p><input id="p" readonly value="' + '•'.repeat(pin.length) + '"><div class="pad">' +
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, 'OK'].map(function (k) { return '<button data-k="' + k + '">' + k + '</button>'; }).join('') + '</div></div>';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-k]'), function (b) {
+      b.onclick = function () {
+        var k = b.dataset.k;
+        if (k === 'C') pin = ''; else if (k === 'OK') return punch(); else if (pin.length < 6) pin += k;
+        document.getElementById('p').value = '•'.repeat(pin.length);
+      };
+    });
+  }
+  function post(path, body) { return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ k: K }, body)) }).then(function (r) { return r.json(); }); }
+  function punch() {
+    var p = pin; pin = '';
+    post('/api/kiosk/punch', { pin: p }).then(function (d) {
+      if (d.error) return kiosk('<p class="err">' + esc(d.error) + '</p>');
+      if (d.action === 'out') { kiosk('<p style="font-size:28px">👋 ' + esc(d.name) + ': clocked out · salida registrada</p>'); return; }
+      showJobs(p, d);
+    });
+  }
+  function showJobs(p, d) {
+    app.innerHTML = '<div class="kiosk"><h1 style="font-family:\'Libre Caslon Text\',serif">' + esc(d.name) + '</h1><p style="font-size:22px">Clocked in · Entrada registrada</p>' +
+      (d.jobs.length ? d.jobs.map(function (a) {
+        return '<div class="kjob"><div><b>' + esc(d.lang === 'es' && a.task_name_es ? a.task_name_es : (a.task_name || a.task_text)) + '</b><div style="font-size:16px;color:#A9C2B1">' + esc([a.area_name, a.eq_tag, a.notes].filter(Boolean).join(' · ')) + '</div></div>' +
+          (a.status === 'assigned' ? '<button data-s="' + a.id + '">Start / Empezar</button>' : a.status === 'working' ? '<button class="f" data-f="' + a.id + '">Finish / Terminar</button>' : '<span>✓</span>') + '</div>';
+      }).join('') : '<p>No jobs yet · Todavía no hay trabajos</p>') + '<p><button class="kbtn" id="back">Done · Listo</button></p></div>';
+    var act = function (id, action) { post('/api/kiosk/job', { pin: p, id: id, action: action }).then(function () { return post('/api/kiosk/jobs', { pin: p }); }).then(function (x) { showJobs(p, x); }); };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-s]'), function (b) { b.onclick = function () { act(b.dataset.s, 'start'); }; });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-f]'), function (b) { b.onclick = function () { act(b.dataset.f, 'stop'); }; });
+    document.getElementById('back').onclick = function () { kiosk(); };
+    clearTimeout(window._kt); window._kt = setTimeout(function () { kiosk(); }, 60000);
+  }
+
+  if (KIOSK) kiosk(); else { board(); setInterval(board, 60000); }
+})();
+</script>
+</body>
+</html>

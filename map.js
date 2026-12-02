@@ -1,0 +1,96 @@
+// The course map: drawn area boundaries with measured acres, and every live
+// layer that has a place on the course (sprays, PGR, moisture, notes,
+// irrigation, crew, holes) in one call.
+const { db, today, getSetting, setSetting } = require('./db');
+
+const R = 6378137;
+const rad = d => d * Math.PI / 180;
+// Area of a lng/lat ring on the earth, in square meters (Chamberlain and Duquette).
+function ringArea(ring) {
+  let s = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [l1, p1] = ring[i], [l2, p2] = ring[(i + 1) % ring.length];
+    s += rad(l2 - l1) * (2 + Math.sin(rad(p1)) + Math.sin(rad(p2)));
+  }
+  return Math.abs(s * R * R / 2);
+}
+const acresOf = polys => (polys || []).reduce((s, p) => s + ringArea(p), 0) / 4046.8564224;
+
+function daysSince(day) { return Math.round((new Date(today() + 'T12:00:00Z') - new Date(day + 'T12:00:00Z')) / 86400000); }
+
+function mapData() {
+  const pgr = require('./agronomy').pgrTracker();
+  const year = today().slice(0, 4);
+  const nutrients = require('./agronomy').nutrientsYtd(+year);
+  const areas = db.prepare('SELECT * FROM areas WHERE active=1 ORDER BY sort').all().map(a => {
+    let geo = null; try { geo = a.geo ? JSON.parse(a.geo) : null; } catch (e) {}
+    const last = db.prepare(`SELECT ap.id, ap.day, GROUP_CONCAT(p.name, ' + ') products FROM applications ap
+      JOIN application_areas aa ON aa.application_id=ap.id JOIN application_products x ON x.application_id=ap.id JOIN products p ON p.id=x.product_id
+      WHERE ap.status='done' AND aa.area_id=? GROUP BY ap.id ORDER BY ap.day DESC, ap.id DESC LIMIT 1`).get(a.id);
+    const next = db.prepare(`SELECT ap.id, ap.day, ap.title FROM applications ap JOIN application_areas aa ON aa.application_id=ap.id
+      WHERE ap.status='planned' AND aa.area_id=? ORDER BY ap.day LIMIT 1`).get(a.id);
+    const p = pgr.filter(x => x.area_id === a.id).sort((x, y) => y.pct - x.pct)[0];
+    const n = nutrients.find(x => x.area_id === a.id);
+    const labor = db.prepare(`SELECT SUM(a.minutes)/60.0 h, SUM(a.minutes/60.0*a.wage) c FROM assignments a JOIN boards b ON b.id=a.board_id WHERE a.area_id=? AND b.day>=?`).get(a.id, year + '-01-01');
+    return {
+      id: a.id, name: a.name, kind: a.kind, acres: a.acres, grass: a.grass, hoc: a.hoc, color: a.color, geo,
+      measured: geo ? +acresOf(geo).toFixed(3) : null,
+      last_spray: last ? { id: last.id, day: last.day, days: daysSince(last.day), products: last.products } : null,
+      next_spray: next || null,
+      pgr: p ? { product: p.product, pct: p.pct, gdd: p.gdd, target: p.target, next_day: p.next_day } : null,
+      n_ytd: n ? n.n : 0,
+      labor_hours: +(labor.h || 0).toFixed(1), labor_cost: Math.round(labor.c || 0),
+      cost_per_acre: a.acres ? Math.round((labor.c || 0) / a.acres) : null
+    };
+  });
+  const holes = db.prepare('SELECT * FROM holes ORDER BY number').all();
+  // Moisture by green: a reading's own GPS point, or the green's pin when the spot says "Green 7".
+  const moist = db.prepare(`SELECT r.* FROM readings r JOIN (SELECT spot, MAX(id) mid FROM readings WHERE kind='moisture' AND day>=? GROUP BY spot) l ON l.mid=r.id`)
+    .all(require('./seed').shift(today(), -3)).map(r => {
+      let lat = r.lat, lng = r.lng;
+      const m = /(\d{1,2})/.exec(r.spot || '');
+      if ((lat == null) && m) { const h = holes.find(x => x.number === +m[1]); if (h && h.green_lat != null) { lat = h.green_lat; lng = h.green_lng; } }
+      return lat == null ? null : { lat, lng, value: r.value, spot: r.spot, day: r.day, by: r.by };
+    }).filter(Boolean);
+  const speed = db.prepare(`SELECT r.* FROM readings r JOIN (SELECT spot, MAX(id) mid FROM readings WHERE kind='green_speed' AND day>=? GROUP BY spot) l ON l.mid=r.id`)
+    .all(require('./seed').shift(today(), -3));
+  return {
+    center: [+getSetting('lat', '34.7736'), +getSetting('lng', '-92.3311')],
+    bounds: getSetting('map_bounds', '') ? JSON.parse(getSetting('map_bounds')) : null,
+    areas, holes, moisture: moist, speed,
+    notes: db.prepare(`SELECT id,lat,lng,kind,title,hole,by,at,status,(photo IS NOT NULL) has_photo FROM geonotes WHERE status='open' AND lat IS NOT NULL`).all(),
+    irrigation: db.prepare(`SELECT id,lat,lng,hole,head,title,by,day FROM irrigation WHERE kind='repair' AND status='open' AND lat IS NOT NULL`).all(),
+    crew: db.prepare(`SELECT a.id, a.lat, a.lng, a.status, a.started_at, s.name, t.name task, t.color, e.tag FROM assignments a JOIN boards b ON b.id=a.board_id
+      LEFT JOIN staff s ON s.id=a.staff_id LEFT JOIN task_types t ON t.id=a.task_id LEFT JOIN equipment e ON e.id=a.equipment_id
+      WHERE b.day=? AND a.lat IS NOT NULL AND a.status IN ('working','done') ORDER BY a.started_at DESC`).all(today()),
+    risks: require('./weather').risks(today()) || []
+  };
+}
+
+function mount(app, { auth, manager }) {
+  app.get('/api/map', auth, (req, res) => res.json(mapData()));
+
+  // Save the shapes traced for an area. Acres update from the drawing unless told not to.
+  app.put('/api/areas/:id/geo', auth, manager, (req, res) => {
+    const a = db.prepare('SELECT * FROM areas WHERE id=?').get(req.params.id);
+    if (!a) return res.status(404).json({ error: 'Not found' });
+    const polys = ((req.body || {}).polygons || []).filter(p => Array.isArray(p) && p.length >= 3)
+      .map(p => p.map(pt => [+(+pt[0]).toFixed(7), +(+pt[1]).toFixed(7)]));
+    const acres = +acresOf(polys).toFixed(3);
+    db.prepare('UPDATE areas SET geo=? WHERE id=?').run(polys.length ? JSON.stringify(polys) : null, a.id);
+    if ((req.body || {}).set_acres !== false && polys.length) {
+      db.prepare('UPDATE areas SET acres=? WHERE id=?').run(acres, a.id);
+      // Once anything is measured, stop warning that acres are placeholders.
+      setSetting('areas_estimated', '0');
+    }
+    res.json({ acres, polygons: polys.length });
+  });
+
+  app.put('/api/map/view', auth, manager, (req, res) => {
+    const b = (req.body || {}).bounds;
+    if (Array.isArray(b) && b.length === 2) setSetting('map_bounds', JSON.stringify(b));
+    res.json({ ok: true });
+  });
+}
+
+module.exports = { mount, acresOf, mapData };
