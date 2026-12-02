@@ -33,7 +33,7 @@
         sceneModePicker: false, navigationHelpButton: false, fullscreenButton: false, infoBox: false, selectionIndicator: false, requestRenderMode: false });
       viewer.scene.skyAtmosphere.show = true;
       main._cleanup3d = function () { try { viewer.destroy(); } catch (e) {} };
-      var ground = 90; // ellipsoid height of the course; replaced by a sample from the 3D tiles
+      var ground = cfg.ground || 135; // ellipsoid height of the course center, from USGS lidar + GEOID18
       var holes = cfg.holes.filter(function (h) { return h.green_lat != null && h.tee_lat != null; });
       var sel = $('#h3');
       holes.forEach(function (h) { sel.insertAdjacentHTML('beforeend', '<option value="' + h.number + '">Hole ' + h.number + ' · par ' + h.par + (h.yards ? ' · ' + h.yards + ' yd' : '') + '</option>'); });
@@ -42,13 +42,6 @@
         .then(function (ts) {
           viewer.scene.primitives.add(ts);
           overview();
-          // Find the real ground height once the tiles under the course have loaded.
-          setTimeout(function () {
-            if (!viewer.scene.sampleHeightSupported) return;
-            viewer.scene.sampleHeightMostDetailed([Ce.Cartographic.fromDegrees(cfg.center[1], cfg.center[0])]).then(function (r) {
-              if (r[0] && r[0].height != null && isFinite(r[0].height)) { ground = r[0].height; drawOverlays(); }
-            }).catch(function () {});
-          }, 4000);
           drawOverlays();
         })
         .catch(function (e) {
@@ -75,7 +68,7 @@
           });
         });
         holes.forEach(function (h) {
-          overlays.push(viewer.entities.add({ position: Ce.Cartesian3.fromDegrees(h.green_lng, h.green_lat, ground + 14),
+          overlays.push(viewer.entities.add({ position: Ce.Cartesian3.fromDegrees(h.green_lng, h.green_lat, (h.green_elev != null ? h.green_elev : ground) + 14),
             label: { text: String(h.number), font: 'bold 18px Figtree, sans-serif', fillColor: Ce.Color.WHITE, outlineColor: Ce.Color.fromCssColorString('#B8322A'), outlineWidth: 5,
               style: Ce.LabelStyle.FILL_AND_OUTLINE, disableDepthTestDistance: Number.POSITIVE_INFINITY, pixelOffset: new Ce.Cartesian2(0, -6) } }));
         });
@@ -103,10 +96,11 @@
       // Tee shot view, then glide down the hole to the green.
       function flyHole(h, token) {
         var tee = [h.tee_lat, h.tee_lng], green = [h.green_lat, h.green_lng], hdg = bearing(tee, green), len = dist(tee, green);
+        var tz = h.tee_elev != null ? h.tee_elev : ground, gz = h.green_elev != null ? h.green_elev : ground;
         holeInfo(h);
-        return fly(offset(tee, hdg + Math.PI, 70), hdg, -18, 45, 2.5)
+        return fly(offset(tee, hdg + Math.PI, 70), hdg, -18, 45 + (tz - ground), 2.5)
           .then(function () { return token === busy ? new Promise(function (r) { setTimeout(r, 900); }) : null; })
-          .then(function () { return token === busy ? fly(offset(green, hdg + Math.PI, 85), hdg, -28, 40, Math.min(9, Math.max(3.5, len / 55))) : null; });
+          .then(function () { return token === busy ? fly(offset(green, hdg + Math.PI, 85), hdg, -28, 40 + (gz - ground), Math.min(9, Math.max(3.5, len / 55))) : null; });
       }
       sel.onchange = function () {
         var h = holes.find(function (x) { return x.number === +sel.value; }); if (!h) return;
@@ -120,7 +114,7 @@
       $('#orb').onclick = function () {
         var h = holes.find(function (x) { return x.number === +sel.value; }) || holes[0]; if (!h) return;
         stopAll(); holeInfo(h);
-        var center = Ce.Cartesian3.fromDegrees(h.green_lng, h.green_lat, ground), hdg = 0;
+        var center = Ce.Cartesian3.fromDegrees(h.green_lng, h.green_lat, h.green_elev != null ? h.green_elev : ground), hdg = 0;
         var tick = function () { hdg += 0.004; viewer.camera.lookAt(center, new Ce.HeadingPitchRange(hdg, Ce.Math.toRadians(-30), 120)); };
         viewer.clock.onTick.addEventListener(tick);
         orbitStop = function () { viewer.clock.onTick.removeEventListener(tick); viewer.camera.lookAtTransform(Ce.Matrix4.IDENTITY); };

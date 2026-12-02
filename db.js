@@ -423,6 +423,8 @@ addColumn('irrigation', 'lng', 'lng REAL');
 addColumn('assignments', 'lat', 'lat REAL');          // where the job was started, if the phone shared it
 addColumn('assignments', 'lng', 'lng REAL');
 addColumn('readings', 'lat', 'lat REAL');
+addColumn('holes', 'tee_elev', 'tee_elev REAL');      // ellipsoid height in meters, for 3D camera placement
+addColumn('holes', 'green_elev', 'green_elev REAL');
 addColumn('readings', 'lng', 'lng REAL');
 
 const tz = () => process.env.TZ_NAME || 'America/Chicago';

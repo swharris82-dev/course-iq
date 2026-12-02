@@ -183,7 +183,7 @@ app.put('/api/holes/:number', auth, manager, (req, res) => {
   const b = req.body || {};
   db.prepare(`INSERT INTO holes (number,par,yards,green_sqft,green_lat,green_lng,tee_lat,tee_lng,notes) VALUES (?,?,?,?,?,?,?,?,?)
     ON CONFLICT(number) DO UPDATE SET par=excluded.par,yards=excluded.yards,green_sqft=excluded.green_sqft,
-    green_lat=excluded.green_lat,green_lng=excluded.green_lng,tee_lat=excluded.tee_lat,tee_lng=excluded.tee_lng,notes=excluded.notes`)
+    green_lat=excluded.green_lat,green_lng=excluded.green_lng,tee_lat=excluded.tee_lat,tee_lng=excluded.tee_lng,notes=excluded.notes,green_elev=NULL,tee_elev=NULL`)
     .run(+req.params.number, +b.par || 4, +b.yards || 0, +b.green_sqft || 0, b.green_lat ?? null, b.green_lng ?? null, b.tee_lat ?? null, b.tee_lng ?? null, b.notes || '');
   res.json({ ok: true });
 });

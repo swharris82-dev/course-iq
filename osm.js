@@ -139,7 +139,7 @@ async function importCourse({ replace = true } = {}) {
     }
     const up = db.prepare(`INSERT INTO holes (number,par,yards,green_sqft,green_lat,green_lng,tee_lat,tee_lng) VALUES (?,?,?,?,?,?,?,?)
       ON CONFLICT(number) DO UPDATE SET par=excluded.par, yards=CASE WHEN holes.yards>0 THEN holes.yards ELSE excluded.yards END,
-      green_sqft=excluded.green_sqft, green_lat=excluded.green_lat, green_lng=excluded.green_lng, tee_lat=excluded.tee_lat, tee_lng=excluded.tee_lng`);
+      green_sqft=excluded.green_sqft, green_lat=excluded.green_lat, green_lng=excluded.green_lng, tee_lat=excluded.tee_lat, tee_lng=excluded.tee_lng, green_elev=NULL, tee_elev=NULL`);
     Object.entries(holeWays).forEach(([k, { wy }]) => {
       const tee = wy.pts[0], g = holeGreen[k] != null ? greens[holeGreen[k]] : null;
       const pin = g ? centroid(g) : wy.pts[wy.pts.length - 1];
@@ -151,7 +151,7 @@ async function importCourse({ replace = true } = {}) {
       setSetting('map_bounds', JSON.stringify([[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]]));
       setSetting('course_acres', acresOf([outline.pts]).toFixed(1));
     }
-    setSetting('lat', String(course.lat)); setSetting('lng', String(course.lng));
+    setSetting('lat', String(course.lat)); setSetting('lng', String(course.lng)); setSetting('geoid_n', ''); setSetting('ground_elev', '');
     setSetting('areas_estimated', '0');
     setSetting('osm_imported', new Date().toISOString());
   })();
