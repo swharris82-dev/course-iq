@@ -7,19 +7,63 @@ const { getSetting, setSetting } = require('./db');
 const key = () => getSetting('google_maps_key', '') || process.env.GOOGLE_MAPS_KEY || '';
 const origin = req => (process.env.PUBLIC_URL || '').replace(/\/$/, '') || `https://${req.get('host')}`;
 
+const CLUB_ADDRESS = '4200 Country Club Blvd, Little Rock, AR 72207';
+const AERIAL = 'https://aerialview.googleapis.com/v1/videos:';
 let cache = { at: 0, data: null };
+let inFlight = null;
+
+// One call to Google's Aerial View API. Never throws; says what went wrong.
+async function aerial(req, method, qs, body) {
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 9000);
+    const r = await fetch(`${AERIAL}${method}?key=${key()}${qs ? '&' + qs : ''}`, {
+      method: body ? 'POST' : 'GET', signal: ctl.signal,
+      headers: Object.assign({ Referer: origin(req) + '/' }, body ? { 'Content-Type': 'application/json' } : {}),
+      body: body ? JSON.stringify(body) : undefined
+    });
+    clearTimeout(t);
+    const j = await r.json().catch(() => ({}));
+    if (j.error || !r.ok) {
+      const e = j.error || {};
+      const reason = ((e.details || []).find(d => d.reason) || {}).reason || e.status || `HTTP_${r.status}`;
+      return { ok: false, missing: r.status === 404, reason, message: e.message || '' };
+    }
+    return { ok: true, j };
+  } catch (e) { return { ok: false, missing: false, reason: 'UNREACHABLE', message: e.message }; }
+}
+
+// The club's flyover. Google can retire a video ID when it refreshes a video,
+// so: try the saved ID, then the address, and if Google has neither, ask for a
+// new one (at most once a day). A key or billing problem is reported as ERROR
+// with Google's reason instead of looking like a missing video.
+async function findFlyover(req) {
+  if (!key()) return { state: 'NO_KEY' };
+  const address = getSetting('flyover_address', '') || CLUB_ADDRESS, id = getSetting('flyover_video_id', '');
+  const tries = [id && `videoId=${encodeURIComponent(id)}`, `address=${encodeURIComponent(address)}`].filter(Boolean);
+  for (const qs of tries) {
+    const r = await aerial(req, 'lookupVideo', qs);
+    if (r.ok) {
+      const m = r.j.metadata || {};
+      if (m.videoId && m.videoId !== id) setSetting('flyover_video_id', m.videoId);
+      return { state: r.j.state || 'UNKNOWN', uris: r.j.uris || null, captured: m.captureDate || null };
+    }
+    if (!r.missing) { console.log(`  Flyover lookup failed: ${r.reason} ${r.message}`); return { state: 'ERROR', reason: r.reason }; }
+  }
+  const last = +getSetting('flyover_requested_at', '0') || 0;
+  if (Date.now() - last < 24 * 3600e3) return { state: 'NOT_FOUND', reason: getSetting('flyover_request_result', '') || 'REQUESTED' };
+  setSetting('flyover_requested_at', String(Date.now()));
+  const r = await aerial(req, 'renderVideo', '', { address });
+  const nid = r.ok && r.j.metadata && r.j.metadata.videoId;
+  if (nid) setSetting('flyover_video_id', nid);
+  setSetting('flyover_request_result', r.ok ? (r.j.state || 'REQUESTED') : r.reason);
+  console.log('  Flyover missing at Google. Asked for a new one: ' + (r.ok ? (r.j.state || 'ok') : r.reason + ' ' + r.message));
+  return { state: r.ok ? (r.j.state || 'PROCESSING') : 'ERROR', reason: r.ok ? '' : r.reason };
+}
 async function lookupFlyover(req) {
-  if (Date.now() - cache.at < 20 * 60000 && cache.data) return cache.data;
-  const id = getSetting('flyover_video_id', '');
-  const k = key();
-  if (!k) return { state: 'NO_KEY' };
-  const q = id ? `videoId=${encodeURIComponent(id)}` : `address=${encodeURIComponent(getSetting('flyover_address', '4200 Country Club Blvd, Little Rock, AR 72207'))}`;
-  const r = await fetch(`https://aerialview.googleapis.com/v1/videos:lookupVideo?key=${k}&${q}`, { headers: { Referer: origin(req) + '/' } });
-  const j = await r.json();
-  const data = { state: j.state || (j.error ? 'NOT_FOUND' : 'UNKNOWN'), uris: j.uris || null, captured: j.metadata && j.metadata.captureDate || null };
-  // Video links expire after a while, so only keep them a short time.
-  cache = { at: Date.now(), data };
-  return data;
+  // Video links expire, so a good answer is kept 20 minutes and a bad one 2.
+  if (cache.data && Date.now() - cache.at < (cache.data.state === 'ACTIVE' ? 20 : 2) * 60000) return cache.data;
+  if (!inFlight) inFlight = findFlyover(req).then(d => { cache = { at: Date.now(), data: d }; return d; }).finally(() => { inFlight = null; });
+  return inFlight;
 }
 
 function pick(uris, portrait) {
@@ -36,7 +80,7 @@ function mount(app, { auth, manager }) {
     try {
       const d = await lookupFlyover(req);
       const url = d.state === 'ACTIVE' ? pick(d.uris, req.query.o === 'portrait') : null;
-      res.json({ state: d.state, url, credit: url ? 'Aerial view © Google' : '' });
+      res.json({ state: d.state, reason: d.reason || undefined, url, credit: url ? 'Aerial view © Google' : '' });
     } catch (e) { res.json({ state: 'ERROR', url: null }); }
   });
 
