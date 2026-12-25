@@ -217,3 +217,8 @@ nav.tabs button span{font-size:11px}
 .sf.a{background:#FBF4E4;border-color:#EED7A8}.sf.a b{color:#8A5A0B}
 .sf.r{background:#FDEEEC;border-color:#F0C2BD}.sf.r b{color:#9A2A23}
 .wx .d svg{display:block;margin:2px auto}
+
+/* Inside Clubhouse IQ: a slimmer header, since the club's own header sits above. */
+body.embed header{padding-top:4px;padding-bottom:4px}
+body.embed .brand img,body.embed .brand .club{display:none}
+body.embed .brand .logo{font-size:17px}

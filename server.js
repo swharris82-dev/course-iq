@@ -198,6 +198,7 @@ require('./reports').mount(app, ctx);
 require('./map').mount(app, ctx);
 require('./osm').mount(app, ctx);
 require('./google').mount(app, ctx);
+require('./suite').mount(app, { sign, publicUser });
 require('./slope').mount(app, ctx);
 
 /* ================= BACKUP AND RESTORE ================= */

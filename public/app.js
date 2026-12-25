@@ -177,7 +177,7 @@ window.CIQ = (function () {
     if (isMgr()) items.push(['/settings', 'Settings and integrations', 'Club, weather, sensors, backup']);
     sheet(t('More'), '<div class="list menu">' + items.map(function (i) { return '<div class="item" data-go="' + i[0] + '"><div class="grow"><div class="t">' + esc(t(i[1])) + '</div><div class="s">' + esc(i[2]) + '</div></div>›</div>'; }).join('') +
       '<div class="item" id="mlang"><div class="grow"><div class="t">' + t('Language') + '</div><div class="s">' + (LANG === 'es' ? 'Español' : 'English') + '</div></div>›</div>' +
-      (S.config.demo ? '' : '<div class="item" id="mpw"><div class="grow"><div class="t">' + t('Change password') + '</div><div class="s">' + esc(S.user ? S.user.email : '') + '</div></div>›</div><div class="item" id="mout"><div class="grow"><div class="t">' + t('Sign out') + '</div></div></div>') +
+      (S.config.demo || embedded ? '' : '<div class="item" id="mpw"><div class="grow"><div class="t">' + t('Change password') + '</div><div class="s">' + esc(S.user ? S.user.email : '') + '</div></div>›</div><div class="item" id="mout"><div class="grow"><div class="t">' + t('Sign out') + '</div></div></div>') +
       '</div><p class="tiny muted">Course IQ ' + esc(S.config.version || '') + ' · ' + esc(S.user ? S.user.name + ' (' + S.user.role + ')' : '') + '</p>', function (root, close) {
       $$('[data-go]', root).forEach(function (el) { el.onclick = function () { close(); go(el.dataset.go); }; });
       $('#mlang', root).onclick = function () { setLang(LANG === 'es' ? 'en' : 'es'); };
@@ -214,7 +214,9 @@ window.CIQ = (function () {
     $('#go').onclick = submit;
     $$('input', root).forEach(function (i) { i.onkeydown = function (e) { if (e.key === 'Enter') submit(); }; });
   }
+  var embedded = false;
   function signOut() {
+    if (embedded && window.parent !== window) { S.token = null; try { window.parent.postMessage('course-iq:expired', '*'); } catch (e) {} return; }
     S.token = null; S.user = null; S.cache = {};
     try { localStorage.removeItem('ciq_token'); localStorage.removeItem('ciq_user'); } catch (e) {}
     $('#app').innerHTML = ''; document.querySelectorAll('.veil').forEach(function (v) { v.remove(); });
@@ -335,8 +337,17 @@ window.CIQ = (function () {
     fetch('/api/config').then(function (r) { return r.json(); }).then(function (c) {
       S.config = c;
       if (c.demo && !S.user) S.user = { id: 0, name: 'Demo Superintendent', role: 'super' };
-      window.addEventListener('hashchange', render);
-      render();
+      var boot = function () { window.addEventListener('hashchange', render); render(); };
+      var m = /[#&]pass=([^&]+)/.exec(location.hash);
+      if (!m) return boot();
+      // Opened inside Clubhouse IQ: trade the one-use pass for a session, no second sign-in.
+      document.body.classList.add('embed'); embedded = true;
+      history.replaceState(null, '', location.pathname + '#/home');
+      return api('/api/suite/session', { body: { pass: m[1] } }).then(function (j) {
+        S.token = j.token; S.user = j.user;
+        try { localStorage.setItem('ciq_token', j.token); localStorage.setItem('ciq_user', JSON.stringify(j.user)); } catch (e) {}
+        boot();
+      }).catch(function (e) { $('#app').innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
     }).catch(function () { $('#app').innerHTML = '<div class="empty">Cannot reach the server.</div>'; });
   }
 

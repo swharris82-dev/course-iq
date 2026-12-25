@@ -59,9 +59,15 @@ async function findFlyover(req) {
   console.log('  Flyover missing at Google. Asked for a new one: ' + (r.ok ? (r.j.state || 'ok') : r.reason + ' ' + r.message));
   return { state: r.ok ? (r.j.state || 'PROCESSING') : 'ERROR', reason: r.ok ? '' : r.reason };
 }
+const linkEnds = uris => {
+  const t = (JSON.stringify(uris || {}).match(/[?&]expire=(\d+)/g) || []).map(x => +x.split('=')[1] * 1000);
+  return t.length ? Math.min(...t) : cache.at + 5 * 60000;
+};
 async function lookupFlyover(req) {
-  // Video links expire, so a good answer is kept 20 minutes and a bad one 2.
-  if (cache.data && Date.now() - cache.at < (cache.data.state === 'ACTIVE' ? 20 : 2) * 60000) return cache.data;
+  // Google's links die at expire=<unix seconds>, about 10 minutes after they are
+  // issued. Hand one out only while it has 4+ minutes left. Keep a bad answer 2 minutes.
+  if (cache.data && (cache.data.state === 'ACTIVE' ? linkEnds(cache.data.uris) - Date.now() > 4 * 60000 && Date.now() - cache.at < 20 * 60000
+    : Date.now() - cache.at < 2 * 60000)) return cache.data;
   if (!inFlight) inFlight = findFlyover(req).then(d => { cache = { at: Date.now(), data: d }; return d; }).finally(() => { inFlight = null; });
   return inFlight;
 }

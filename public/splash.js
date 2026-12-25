@@ -117,5 +117,5 @@
     setTimeout(end, reduce ? 700 : 4900);
   }
   window.cqSplash = play;
-  play(false);
+  if (!/[#&]pass=/.test(location.hash)) play(false); // opened inside Clubhouse IQ: its own intro just played
 })();
