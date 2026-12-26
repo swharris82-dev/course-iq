@@ -1,5 +1,6 @@
 // Course IQ: golf course operations for the Country Club of Little Rock.
 // Crew and labor, agronomy, fleet, irrigation, course data and reports in one app.
+require('./secret'); // before anything reads JWT_SECRET
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -10,10 +11,28 @@ const { db, DB_FILE, getSetting, setSetting, today } = require('./db');
 const ai = require('./ai');
 
 const app = express();
+// Browser rules: only Clubhouse IQ may show this app inside its own page.
+app.disable('x-powered-by');
+const FRAME = process.env.CLUBHOUSE_IQ_URL === 'off' ? '' : ' ' + (process.env.CLUBHOUSE_IQ_URL || 'https://clubhouse-iq.onrender.com').replace(/\/$/, '');
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Content-Security-Policy': `object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'${FRAME}` });
+  if (process.env.RENDER) res.set('Strict-Transport-Security', 'max-age=31536000');
+  next();
+});
+
+// Slows password guessing: 8 wrong tries for one account from one address, or
+// 40 for an account or an address, in 15 minutes.
+const WINDOW = 15 * 60000, tries = new Map();
+const recent = k => (tries.get(k) || []).filter(t => Date.now() - t < WINDOW);
+const guessKeys = (req, email) => { const ip = (process.env.RENDER && req.get('cf-connecting-ip')) || req.ip; return [[`p:${email}|${ip}`, 8], [`e:${email}`, 40], [`i:${ip}`, 40]]; };
+const locked = (req, email) => guessKeys(req, email).some(([k, n]) => recent(k).length >= n);
+const wrong = (req, email) => guessKeys(req, email).forEach(([k]) => tries.set(k, recent(k).concat(Date.now())));
+setInterval(() => { for (const k of tries.keys()) if (!recent(k).length) tries.delete(k); }, WINDOW).unref();
 app.use(express.json({ limit: '15mb' }));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
-const JWT_SECRET = process.env.JWT_SECRET || 'change-me-in-production';
+const JWT_SECRET = process.env.JWT_SECRET;
 const ALLOW_SIGNUP = process.env.ALLOW_SIGNUP !== 'false';
 const DEMO_MODE = process.env.DEMO_MODE === 'true';
 
@@ -26,7 +45,7 @@ if (DEMO_MODE) {
 /* ================= AUTH ================= */
 const ROLES = ['admin', 'super', 'assistant', 'mechanic', 'crew'];
 const MANAGERS = ['admin', 'super', 'assistant'];
-const sign = u => jwt.sign({ id: u.id }, JWT_SECRET, { expiresIn: '30d' });
+const sign = (u, life) => jwt.sign({ id: u.id }, JWT_SECRET, { expiresIn: life || '30d' });
 const publicUser = u => ({ id: u.id, email: u.email, name: u.name, role: u.role, staff_id: u.staff_id || null });
 const DEMO_USER = { id: 0, email: 'demo@courseiq.app', name: 'Demo Superintendent', role: 'super', active: 1, staff_id: null };
 
@@ -34,7 +53,7 @@ function auth(req, res, next) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : (req.query.t || null);
   let payload = null;
-  if (token) { try { payload = jwt.verify(token, JWT_SECRET); } catch (e) {} }
+  if (token) { try { payload = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }); } catch (e) {} }
   if (!payload) {
     if (DEMO_MODE) { req.user = Object.assign({}, DEMO_USER); return next(); }
     return res.status(401).json({ error: token ? 'Session expired, sign in again' : 'Not signed in' });
@@ -75,9 +94,10 @@ app.post('/api/signup', (req, res) => {
 });
 
 app.post('/api/login', (req, res) => {
-  const { email, password } = req.body || {};
+  const email = String((req.body || {}).email || '').toLowerCase().slice(0, 120), password = String((req.body || {}).password || '');
+  if (locked(req, email)) return res.status(429).json({ error: 'Too many wrong tries. Wait 15 minutes, or ask the superintendent to reset your password.' });
   const u = db.prepare('SELECT * FROM users WHERE email=?').get(String(email || '').toLowerCase());
-  if (!u || !bcrypt.compareSync(password || '', u.password_hash)) return res.status(401).json({ error: 'Wrong email or password' });
+  if (!u || !bcrypt.compareSync(password, u.password_hash)) { wrong(req, email); return res.status(401).json({ error: 'Wrong email or password' }); }
   if (!u.active) return res.status(403).json({ error: u.last_login ? 'This account is turned off.' : 'Your account is waiting for the superintendent to approve it.' });
   db.prepare(`UPDATE users SET last_login=datetime('now') WHERE id=?`).run(u.id);
   res.json({ token: sign(u), user: publicUser(u) });

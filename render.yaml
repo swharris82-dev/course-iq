@@ -24,6 +24,3 @@ services:
         sync: false
       - key: ANTHROPIC_API_KEY   # optional backup AI
         sync: false
-
-      - key: SUITE_SECRET        # same value as on Clubhouse IQ. Links the two apps (one sign-in).
-        sync: false
