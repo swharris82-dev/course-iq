@@ -8,7 +8,7 @@ async function refreshWeather(force) {
   if (!force && Date.now() - lastWx < 3 * 3600000) return;
   lastWx = Date.now();
   try { const n = await wx.refresh(); console.log(`  Weather updated (${n} days).`); }
-  catch (e) { console.log('  Weather update failed: ' + e.message); }
+  catch (e) { console.log('  Weather update failed: ' + e.message); lastWx = Date.now() - 2.4 * 3600000; } // try again in about half an hour, not three
 }
 function startWeatherLoop() {
   refreshWeather(true);
@@ -48,6 +48,7 @@ function dashboard() {
     fleet: { down: fleet.down, pm_due: fleet.pm_due, open_repairs: fleet.open_repairs.length },
     pgr: require('./agronomy').pgrTracker().filter(p => p.pct >= 80),
     planned_sprays: db.prepare("SELECT id, day, title FROM applications WHERE status='planned' AND day<=? ORDER BY day LIMIT 5").all(require('./seed').shift(t, 3)),
+    long_jobs: db.prepare("SELECT COUNT(*) c FROM assignments WHERE flag='long'").get().c,
     open_notes: db.prepare("SELECT COUNT(*) c FROM geonotes WHERE status='open'").get().c,
     open_irrigation: db.prepare("SELECT COUNT(*) c FROM irrigation WHERE kind='repair' AND status='open'").get().c,
     readings: db.prepare(`SELECT kind, ROUND(AVG(value),2) v FROM readings WHERE day=? GROUP BY kind`).all(t),
@@ -87,13 +88,14 @@ function mount(app, { auth, manager, MANAGERS, ai }) {
   app.get('/api/notes/:id/photo', auth, (req, res) => {
     const n = db.prepare('SELECT photo FROM geonotes WHERE id=?').get(req.params.id);
     if (!n || !n.photo) return res.status(404).end();
-    const m = /^data:(.+?);base64,(.*)$/.exec(n.photo);
+    const m = /^data:(image\/(?:jpeg|png|webp|gif|heic));base64,(.*)$/.exec(n.photo);
     if (!m) return res.status(404).end();
     res.type(m[1]).send(Buffer.from(m[2], 'base64'));
   });
   app.post('/api/notes', auth, (req, res) => {
     const b = req.body || {};
     if (!b.title) return res.status(400).json({ error: 'Give the note a title' });
+    if (b.photo && !/^data:image\/(jpeg|png|webp|gif|heic);base64,/.test(b.photo)) return res.status(400).json({ error: 'That file is not a photo' });
     const id = db.prepare('INSERT INTO geonotes (lat,lng,area_id,hole,kind,title,body,photo,ai_json,by) VALUES (?,?,?,?,?,?,?,?,?,?)')
       .run(b.lat ?? null, b.lng ?? null, b.area_id || null, b.hole || '', b.kind || 'note', b.title, b.body || '', b.photo || null, b.ai ? JSON.stringify(b.ai) : null, req.user.name).lastInsertRowid;
     res.json({ id });

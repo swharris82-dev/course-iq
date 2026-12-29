@@ -259,6 +259,7 @@ const PORT = process.env.PORT || 3000;
 if (require.main === module) {
   app.listen(PORT, () => console.log(`\n  Course IQ running on http://localhost:${PORT}\n`));
   require('./course').startWeatherLoop();
+  if (!DEMO_MODE) require('./backup').start();
   // Demo installs trace the course from OpenStreetMap on first boot so the map is full.
   if (DEMO_MODE && !getSetting('osm_imported', '')) {
     require('./osm').importCourse().then(r => { console.log(`  Course imported from OpenStreetMap: ${r.holes} holes.`); require('./seed').demoMap(); })

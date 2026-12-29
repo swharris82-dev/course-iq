@@ -16,6 +16,9 @@ window.CIQ = (function () {
     return new Date(day + 'T12:00:00').toLocaleDateString(LANG === 'es' ? 'es-MX' : 'en-US', long ? { weekday: 'long', month: 'short', day: 'numeric' } : { weekday: 'short', month: 'numeric', day: 'numeric' });
   };
   var when = function (ts) { if (!ts) return ''; var d = new Date(ts.replace(' ', 'T') + (ts.length <= 19 ? 'Z' : '')); return d.toLocaleString(LANG === 'es' ? 'es-MX' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+  // A club wall-clock time like 2026-12-29T17:14, shown as it stands on any phone.
+  var hm = function (s) { var p = String(s || '').split(':'), h = +p[0]; return s ? (h % 12 || 12) + ':' + p[1] + (h < 12 ? ' AM' : ' PM') : ''; };
+  var wall = function (s) { return dayName(s.slice(0, 10)) + ' ' + hm(s.slice(11, 16)); };
   var clock = function (ts) { if (!ts) return ''; var d = new Date(ts.replace(' ', 'T') + 'Z'); return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
@@ -261,6 +264,7 @@ window.CIQ = (function () {
       var alerts = [];
       d.pgr.forEach(function (p) { alerts.push(['a', 'PGR on ' + p.area + ': ' + p.gdd + ' of ' + p.target + ' GDD (' + p.pct + '%)' + (p.next_day ? ', due ' + dayName(p.next_day) : ''), '/spray']); });
       d.planned_sprays.forEach(function (a) { alerts.push(['p', 'Planned spray ' + dayName(a.day) + ': ' + a.title, '/spray/' + a.id]); });
+      if (d.long_jobs) alerts.push(['a', d.long_jobs + ' job timer(s) ran over 12 hours. Check the time.', '/crew']);
       if (d.open_irrigation) alerts.push(['b', d.open_irrigation + ' irrigation repair(s) open', '/course/irrigation']);
       if (d.open_notes) alerts.push(['b', d.open_notes + ' open course note(s)', '/course/map']);
       d.expiring_licenses.forEach(function (s) { alerts.push(['r', s.name + ': applicator license expires ' + s.license_exp, '/staff']); });
@@ -351,7 +355,7 @@ window.CIQ = (function () {
     }).catch(function () { $('#app').innerHTML = '<div class="empty">Cannot reach the server.</div>'; });
   }
 
-  return { S: S, api: api, esc: esc, num: num, money: money, today: today, shift: shift, dayName: dayName, when: when, clock: clock, $: $, $$: $$,
+  return { S: S, api: api, esc: esc, num: num, money: money, today: today, shift: shift, dayName: dayName, when: when, clock: clock, hm: hm, wall: wall, $: $, $$: $$,
     isMgr: isMgr, isShop: isShop, isSuper: isSuper, toast: toast, fail: fail, sheet: sheet, formData: formData, opts: opts, pickPhoto: pickPhoto,
     chart: chart, load: load, bust: bust, route: route, go: go, render: render, start: start, printUrl: printUrl, wxStrip: wxStrip,
     cartName: cartName, READ: READ, readName: readName, LV: LV };

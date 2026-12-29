@@ -426,11 +426,31 @@ addColumn('readings', 'lat', 'lat REAL');
 addColumn('holes', 'tee_elev', 'tee_elev REAL');      // ellipsoid height in meters, for 3D camera placement
 addColumn('holes', 'green_elev', 'green_elev REAL');
 addColumn('readings', 'lng', 'lng REAL');
+addColumn('assignments', 'flag', `flag TEXT DEFAULT ''`);                  // 'long' = timer left running, needs a look
+addColumn('application_products', 'label_snap', 'label_snap TEXT');         // the product as it was when it was applied
+addColumn('applications', 'void_note', `void_note TEXT DEFAULT ''`);       // who voided a finished record, when and why
+db.exec(`
+-- Every change to a finished spray record, with the record as it stood before.
+CREATE TABLE IF NOT EXISTS record_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, application_id INTEGER NOT NULL, action TEXT NOT NULL,
+  before TEXT, by TEXT DEFAULT '', at TEXT NOT NULL DEFAULT (datetime('now')));
+CREATE INDEX IF NOT EXISTS idx_reclog ON record_log(application_id);
+`);
 
 const tz = () => process.env.TZ_NAME || 'America/Chicago';
 // Today in the club's time zone, as YYYY-MM-DD.
 function today(d = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: tz(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+// Club wall-clock time as YYYY-MM-DDTHH:MM, and back to a real moment (handles daylight saving).
+function clubTime(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz(), hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(d).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+function clubToDate(s) {
+  const want = Date.parse(s + 'Z'); let t = want;
+  for (let i = 0; i < 2; i++) t += want - Date.parse(clubTime(new Date(t)) + 'Z');
+  return new Date(t);
 }
 function getSetting(key, dflt = '') {
   const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key);
@@ -440,4 +460,4 @@ function setSetting(key, value) {
   db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, String(value));
 }
 
-module.exports = { db, DB_FILE, today, getSetting, setSetting, tz };
+module.exports = { db, DB_FILE, today, clubTime, clubToDate, getSetting, setSetting, tz };

@@ -29,6 +29,10 @@ function minutesBetween(a, b) {
   return Math.max(0, Math.round((new Date(b.replace(' ', 'T') + 'Z') - new Date(a.replace(' ', 'T') + 'Z')) / 60000));
 }
 
+const LONG_MIN = 12 * 60;
+// Wages are for managers only: never on the shop TV, the kiosk or a crew login.
+const noWage = x => { if (Array.isArray(x)) x.forEach(noWage); else if (x) { delete x.wage; if (x.jobs) noWage(x.jobs); } return x; };
+
 function startJob(id) {
   const a = db.prepare('SELECT * FROM assignments WHERE id=?').get(id);
   if (!a) return null;
@@ -45,8 +49,10 @@ function stopJob(id, status = 'done') {
   if (!a) return null;
   const now = db.prepare("SELECT datetime('now') n").get().n;
   // Time only counts while the job was running. Restarting a job adds to its total.
-  const add = a.status === 'working' && a.started_at ? minutesBetween(a.started_at, now) : 0;
-  db.prepare('UPDATE assignments SET status=?, ended_at=?, minutes=? WHERE id=?').run(status, now, (a.minutes || 0) + add, id);
+  let add = a.status === 'working' && a.started_at ? minutesBetween(a.started_at, now) : 0, flag = a.flag || '';
+  // A timer left running all night is not labor. Count the job's usual time and ask a manager to look.
+  if (add > LONG_MIN) { add = (db.prepare('SELECT minutes FROM task_types WHERE id=?').get(a.task_id || 0) || {}).minutes || 60; flag = 'long'; }
+  db.prepare('UPDATE assignments SET status=?, ended_at=?, minutes=?, flag=? WHERE id=?').run(status, now, (a.minutes || 0) + add, flag, id);
   return db.prepare(ASG_SELECT + ' WHERE a.id=?').get(id);
 }
 
@@ -93,7 +99,7 @@ function mount(app, { auth, manager, MANAGERS }) {
   /* boards */
   app.get('/api/boards', auth, (req, res) => {
     const day = req.query.day || today();
-    res.json({ day, boards: boardsFor(day), board_key: isMgr(req) ? boardKey() : undefined });
+    res.json({ day, boards: isMgr(req) ? boardsFor(day) : noWage(boardsFor(day)), board_key: isMgr(req) ? boardKey() : undefined });
   });
   app.post('/api/boards', auth, manager, (req, res) => {
     const b = req.body || {};
@@ -135,7 +141,7 @@ function mount(app, { auth, manager, MANAGERS }) {
     const a = db.prepare('SELECT * FROM assignments WHERE id=?').get(req.params.id);
     if (!a) return res.status(404).json({ error: 'Not found' });
     const b = Object.assign({}, a, req.body || {});
-    db.prepare('UPDATE assignments SET staff_id=?,task_id=?,task_text=?,area_id=?,equipment_id=?,notes=?,sort=?,minutes=?,status=? WHERE id=?')
+    db.prepare("UPDATE assignments SET staff_id=?,task_id=?,task_text=?,area_id=?,equipment_id=?,notes=?,sort=?,minutes=?,status=?,flag='' WHERE id=?")
       .run(b.staff_id || null, b.task_id || null, b.task_text || '', b.area_id || null, b.equipment_id || null, b.notes || '', +b.sort || 0, +b.minutes || 0, b.status, a.id);
     res.json({ job: db.prepare(ASG_SELECT + ' WHERE a.id=?').get(a.id) });
   });
@@ -153,34 +159,43 @@ function mount(app, { auth, manager, MANAGERS }) {
     if (!ownsJob(req, req.params.id)) return res.status(403).json({ error: 'That job is not on your list' });
     const { lat, lng } = req.body || {};
     if (lat != null && lng != null) db.prepare('UPDATE assignments SET lat=?, lng=? WHERE id=?').run(+lat, +lng, req.params.id);
-    res.json({ job: startJob(req.params.id) });
+    res.json({ job: noWage(startJob(req.params.id)) });
   });
   app.post('/api/assignments/:id/stop', auth, (req, res) => {
     if (!ownsJob(req, req.params.id)) return res.status(403).json({ error: 'That job is not on your list' });
-    res.json({ job: stopJob(req.params.id, (req.body || {}).status === 'skipped' ? 'skipped' : 'done') });
+    res.json({ job: noWage(stopJob(req.params.id, (req.body || {}).status === 'skipped' ? 'skipped' : 'done')) });
   });
 
   app.get('/api/my-jobs', auth, (req, res) => {
     if (!req.user.staff_id) return res.json({ jobs: [], linked: false });
     const jobs = db.prepare(ASG_SELECT + ' JOIN boards b ON b.id=a.board_id WHERE b.day=? AND a.staff_id=? ORDER BY a.sort').all(today(), req.user.staff_id);
-    res.json({ jobs, linked: true });
+    res.json({ jobs: noWage(jobs), linked: true });
   });
 
   /* shop TV board and kiosk: no login, protected by the board key */
   const keyOk = req => (req.query.k || (req.body || {}).k) === boardKey();
+  // PINs are short, so 20 wrong ones from one address in 15 minutes pauses the kiosk there.
+  const misses = new Map(), WIN = 15 * 60000;
+  const addr = req => (process.env.RENDER && req.get('cf-connecting-ip')) || req.ip;
+  const recent = req => (misses.get(addr(req)) || []).filter(t => Date.now() - t < WIN);
+  const byPin = (req, res) => {
+    if (!keyOk(req)) { res.status(403).json({ error: 'Kiosk link is not valid' }); return null; }
+    if (recent(req).length >= 20) { res.status(429).json({ error: 'Too many wrong PINs. Wait 15 minutes. / Demasiados intentos. Espera 15 minutos.' }); return null; }
+    const pin = String((req.body || {}).pin || '').trim();
+    const s = pin && db.prepare('SELECT * FROM staff WHERE pin=? AND active=1').get(pin);
+    if (!s) { if (misses.size > 500) misses.clear(); misses.set(addr(req), recent(req).concat(Date.now())); res.status(404).json({ error: 'PIN not found' }); return null; }
+    return s;
+  };
   app.get('/api/public/board', (req, res) => {
     if (!keyOk(req)) return res.status(403).json({ error: 'Board link is not valid. Get a new one from Crew > TV board.' });
     const { getSetting: gs } = require('./db');
     const wx = db.prepare('SELECT * FROM weather_days WHERE day=?').get(today()) || null;
     const cond = db.prepare('SELECT * FROM conditions ORDER BY id DESC LIMIT 1').get() || null;
-    res.json({ day: today(), club: gs('club_name', ''), boards: boardsFor(today()).filter(b => b.live), weather: wx, conditions: cond,
+    res.json({ day: today(), club: gs('club_name', ''), boards: noWage(boardsFor(today()).filter(b => b.live)), weather: wx, conditions: cond,
       down: db.prepare("SELECT tag,name,status_note FROM equipment WHERE status='down'").all() });
   });
   app.post('/api/kiosk/punch', (req, res) => {
-    if (!keyOk(req)) return res.status(403).json({ error: 'Kiosk link is not valid' });
-    const pin = String((req.body || {}).pin || '').trim();
-    const s = pin && db.prepare('SELECT * FROM staff WHERE pin=? AND active=1').get(pin);
-    if (!s) return res.status(404).json({ error: 'PIN not found' });
+    const s = byPin(req, res); if (!s) return;
     const open = db.prepare('SELECT * FROM punches WHERE staff_id=? AND out_at IS NULL ORDER BY id DESC').get(s.id);
     if (open) {
       db.prepare("UPDATE punches SET out_at=datetime('now') WHERE id=?").run(open.id);
@@ -189,21 +204,18 @@ function mount(app, { auth, manager, MANAGERS }) {
     }
     db.prepare("INSERT INTO punches (staff_id,day,in_at) VALUES (?,?,datetime('now'))").run(s.id, today());
     const jobs = db.prepare(ASG_SELECT + ' JOIN boards b ON b.id=a.board_id WHERE b.day=? AND a.staff_id=? ORDER BY a.sort').all(today(), s.id);
-    res.json({ name: s.name, lang: s.lang, action: 'in', jobs });
+    res.json({ name: s.name, lang: s.lang, action: 'in', jobs: noWage(jobs) });
   });
   app.post('/api/kiosk/jobs', (req, res) => {
-    if (!keyOk(req)) return res.status(403).json({ error: 'Kiosk link is not valid' });
-    const s = db.prepare('SELECT * FROM staff WHERE pin=? AND active=1').get(String((req.body || {}).pin || ''));
-    if (!s) return res.status(404).json({ error: 'PIN not found' });
-    res.json({ name: s.name, lang: s.lang, jobs: db.prepare(ASG_SELECT + ' JOIN boards b ON b.id=a.board_id WHERE b.day=? AND a.staff_id=? ORDER BY a.sort').all(today(), s.id) });
+    const s = byPin(req, res); if (!s) return;
+    res.json({ name: s.name, lang: s.lang, jobs: noWage(db.prepare(ASG_SELECT + ' JOIN boards b ON b.id=a.board_id WHERE b.day=? AND a.staff_id=? ORDER BY a.sort').all(today(), s.id)) });
   });
   app.post('/api/kiosk/job', (req, res) => {
-    if (!keyOk(req)) return res.status(403).json({ error: 'Kiosk link is not valid' });
-    const { pin, id, action } = req.body || {};
-    const s = db.prepare('SELECT * FROM staff WHERE pin=? AND active=1').get(String(pin || ''));
-    const a = s && db.prepare('SELECT * FROM assignments WHERE id=? AND staff_id=?').get(id, s.id);
+    const s = byPin(req, res); if (!s) return;
+    const { id, action } = req.body || {};
+    const a = db.prepare('SELECT * FROM assignments WHERE id=? AND staff_id=?').get(id, s.id);
     if (!a) return res.status(404).json({ error: 'Job not found' });
-    res.json({ job: action === 'start' ? startJob(a.id) : stopJob(a.id) });
+    res.json({ job: noWage(action === 'start' ? startJob(a.id) : stopJob(a.id)) });
   });
 
   app.get('/api/punches', auth, manager, (req, res) => {

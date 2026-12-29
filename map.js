@@ -115,8 +115,12 @@ async function ensureHoleHeights() {
   holes.forEach((h, i) => up.run(z[1 + i * 2] != null ? +(z[1 + i * 2] + N).toFixed(1) : null, z[2 + i * 2] != null ? +(z[2 + i * 2] + N).toFixed(1) : null, h.id));
 }
 
-function mount(app, { auth, manager }) {
-  app.get('/api/map', auth, (req, res) => res.json(mapData()));
+function mount(app, { auth, manager, MANAGERS }) {
+  app.get('/api/map', auth, (req, res) => {
+    const d = mapData();
+    if (!MANAGERS.includes(req.user.role)) d.areas.forEach(a => { a.labor_cost = a.labor_hours = 0; a.cost_per_acre = null; });
+    res.json(d);
+  });
 
   // Save the shapes traced for an area. Acres update from the drawing unless told not to.
   app.put('/api/areas/:id/geo', auth, manager, (req, res) => {

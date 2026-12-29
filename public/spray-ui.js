@@ -10,7 +10,7 @@
       var A = r[0], done = r[1].applications;
       var html = '<h1 class="pg">' + t('Spray') + '<span class="sp"></span>' + (C.isMgr() ? '<a class="btn sm" href="#/spray/new">+ Application</a>' : '') + '</h1>' +
         '<div class="btns" style="margin-bottom:12px"><a class="btn sm ghost" target="_blank" href="' + C.printUrl('/print/spray-log') + '">State record (YTD)</a>' + (C.isMgr() ? '<a class="btn sm ghost" href="#/products">Products & inventory</a>' : '') + '<a class="btn sm ghost" href="#/course/weather">Spray windows</a></div>';
-      if (A.rei.length) html += A.rei.map(function (x) { return '<div class="warnbox"><b>' + t('Re-entry') + ':</b> ' + esc(x.title) + '. ' + t('Do not enter until') + ' ' + esc(C.when(x.rei_until.replace('T', ' ') + ':00').replace(/,? \d.*$/, '')) + ' ' + esc(x.rei_until.slice(11)) + '.</div>'; }).join('');
+      if (A.rei.length) html += A.rei.map(function (x) { return '<div class="warnbox"><b>' + t('Re-entry') + ':</b> ' + esc(x.title) + '. ' + t('Do not enter until') + ' ' + esc(C.wall(x.rei_until)) + '.</div>'; }).join('');
       if (A.low.length) html += '<div class="warnbox"><b>Low stock:</b> ' + A.low.map(function (p) { return esc(p.name) + ' (' + C.num(p.on_hand) + ' ' + esc(p.unit) + ')'; }).join(', ') + '</div>';
       html += '<h2 class="sec">PGR timing (growing degree days)</h2><div class="card">' + (A.pgr.length ? A.pgr.map(function (p) {
         return '<div style="margin:8px 0"><div class="row small"><b class="grow">' + esc(p.area) + ' · ' + esc(p.product) + '</b><span>' + p.gdd + ' / ' + p.target + ' GDD</span></div><div class="bar ' + (p.pct >= 100 ? 'r' : p.pct >= 80 ? 'a' : '') + '"><i style="width:' + p.pct + '%"></i></div>' +
@@ -43,8 +43,8 @@
       var c = r[0], a = r[1].application || { day: C.today(), carrier_gpa: 87, tank_size: '', areas: preArea ? [{ area_id: preArea, acres: (c.areas.find(function (x) { return x.id === preArea; }) || {}).acres }] : [], products: [], status: 'planned' };
       var sprayers = c.equipment.filter(function (e) { return e.kind === 'sprayer' || e.kind === 'utility'; });
       var applicators = c.staff.filter(function (s) { return s.active; });
-      var canEdit = C.isMgr();
-      var html = '<h1 class="pg">' + (isNew ? 'New application' : 'Application #' + a.id) + '<span class="sp"></span>' + (!isNew ? '<span class="pill ' + (a.status === 'done' ? 'g' : 'p') + '">' + (a.status === 'done' ? 'applied' : 'planned') + '</span>' : '') + '</h1>' +
+      var canEdit = C.isMgr() && a.status !== 'void';
+      var html = '<h1 class="pg">' + (isNew ? 'New application' : 'Application #' + a.id) + '<span class="sp"></span>' + (!isNew ? '<span class="pill ' + (a.status === 'done' ? 'g' : 'p') + '">' + (a.status === 'done' ? 'applied' : a.status === 'void' ? 'void' : 'planned') + '</span>' : '') + '</h1>' + (a.void_note ? '<div class="warnbox">' + esc(a.void_note) + '</div>' : '') +
         '<div class="card"><div class="grid2"><label class="f"><span>' + t('Date') + '</span><input type="date" name="day" value="' + esc(a.day) + '"></label><label class="f"><span>' + t('Title') + '</span><input name="title" value="' + esc(a.title || '') + '" placeholder="Greens fungicide + PGR"></label></div>' +
         '<label class="f"><span>Target pest or purpose</span><input name="target" value="' + esc(a.target || '') + '" placeholder="Dollar spot, crabgrass pre-emergent, fall feeding"></label>' +
         '<div class="grid2"><label class="f"><span>Applicator</span><select name="applicator_id">' + C.opts(applicators, a.applicator_id, function (s) { return s.name + (s.license_no ? ' · ' + s.license_no : ''); }, null, '—') + '</select></label>' +
@@ -61,7 +61,7 @@
         '<label class="f"><span>Sky</span><input name="sky" value="' + esc(a.sky || '') + '" placeholder="Clear, overcast, dew present"></label><label class="f"><span>' + t('Notes') + '</span><textarea name="notes">' + esc(a.notes || '') + '</textarea></label></div>' +
         (canEdit ? '<div class="btns noprint" style="position:sticky;bottom:calc(var(--nav-h) + 10px);background:var(--page);padding:8px 0"><button class="btn" id="plan">' + (isNew ? 'Save as planned' : t('Save')) + '</button>' +
           (a.status !== 'done' ? '<button class="btn brass" id="applied">Save as applied</button>' : '<button class="btn ghost" id="unapply">Mark not applied</button>') +
-          (!isNew ? '<a class="btn ghost" target="_blank" href="' + C.printUrl('/print/application/' + a.id) + '">Print record</a><button class="btn ghost" id="copy">Copy as new</button><button class="btn red" id="del">' + t('Delete') + '</button>' : '') + '</div>' : '');
+          (!isNew ? '<a class="btn ghost" target="_blank" href="' + C.printUrl('/print/application/' + a.id) + '">Print record</a><button class="btn ghost" id="copy">Copy as new</button><button class="btn red" id="del">' + (a.status === 'done' ? 'Void record' : t('Delete')) + '</button>' : '') + '</div>' : '');
       main.innerHTML = html;
       var products = c.products;
       var addLine = function (l) {
@@ -122,7 +122,12 @@
       $('#plan').onclick = function () { save(isNew ? 'planned' : null); };
       if ($('#applied')) $('#applied').onclick = function () { save('done'); };
       if ($('#unapply')) $('#unapply').onclick = function () { C.api('/api/applications/' + a.id + '/done', { body: { done: false } }).then(function () { C.bust('products'); C.render(); }).catch(C.fail); };
-      if ($('#del')) $('#del').onclick = function () { if (confirm('Delete this application? Inventory used by it is put back.')) C.api('/api/applications/' + a.id, { method: 'DELETE' }).then(function () { C.bust('products'); C.go('/spray'); }).catch(C.fail); };
+      if ($('#del')) $('#del').onclick = function () {
+        var b = {};
+        if (a.status === 'done') { b.reason = prompt('Void this record? It stays on file, marked void, and the product goes back in stock. Why is it wrong?'); if (b.reason == null) return; }
+        else if (!confirm('Delete this plan?')) return;
+        C.api('/api/applications/' + a.id, { method: 'DELETE', body: b }).then(function () { C.bust('products'); C.go('/spray'); }).catch(C.fail);
+      };
       if ($('#copy')) $('#copy').onclick = function () {
         var b = body(); delete b.id; b.day = C.today(); b.start_time = b.end_time = ''; b.temp_f = b.wind_mph = b.humidity = null; b.wind_dir = b.sky = '';
         C.api('/api/applications', { body: Object.assign(b, { status: 'planned' }) }).then(function (j) { C.go('/spray/' + j.application.id); }).catch(C.fail);
