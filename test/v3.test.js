@@ -167,12 +167,16 @@ test('wind lanes: greens with one good hour go in that hour, and golfers block a
   const r = dawn.windLanes(greens, hours, pool, { ...O, perHour: 1 }, null);
   assert.deepEqual(r.order[0].greens, [1]); assert.equal(r.order[1].greens.length, 1); assert.equal(r.hold.length, 1);
   assert.deepEqual(dawn.windLanes(greens, hours, [], O, () => 400).order.map(o => o.greens.length), [0, 0]);
+  assert.deepEqual(dawn.windLanes(greens, hours, [], O, null, n => n === 1 ? 7 * 60 : n === 2 ? 1440 : null).order.map(o => o.greens), [[3], [1]]); // frost first, then spray
 });
 const night = (f, day = '2027-01-05') => Array.from({ length: 18 }, (_, i) => { const h = 18 + i, d = h >= 24 ? day : shift(day, -1); return hr({ at: `${d}T${String(h % 24).padStart(2, '0')}:00`, is_day: h % 24 >= 7 && h % 24 < 17 ? 1 : 0, ...f(h) }); });
 test('frost: clear calm night near freezing, clears after sunrise, low greens later', () => {
   const cold = night(h => ({ temp_f: h < 30 ? 36 - (h - 18) * 0.25 : 33 + (h - 30) * 3, dew_f: 31, wind_mph: 1, cloud: 0 }));
   const f = dawn.frostAt(cold, '2027-01-05', 0), low = dawn.frostAt(cold, '2027-01-05', 3);
   assert.equal(f.level, 'likely'); assert.ok(f.lift >= 6 * 60 && f.lift <= 10 * 60, String(f.lift)); assert.ok(low.lift > f.lift);
+  // Air already above freezing at first light: the sun still has to reach the grass, so never a time in the dark.
+  const mild = dawn.frostAt(night(h => ({ temp_f: h < 30 ? 33 : 36 + (h - 30) * 2, dew_f: 30, wind_mph: 3, cloud: 5 })), '2027-01-05', 0);
+  assert.equal(mild.level, 'likely'); assert.ok(mild.lift >= 7.5 * 60 && mild.lift <= 10 * 60, String(mild.lift));
   assert.equal(dawn.frostAt(night(() => ({ temp_f: 50, dew_f: 45 })), '2027-01-05', 0).level, 'none');
   assert.equal(dawn.frostAt(night(() => ({ temp_f: 36, dew_f: 31, wind_mph: 12, cloud: 100 })), '2027-01-05', 0).level, 'none'); // windy and overcast keeps the turf warmer
   assert.equal(dawn.frostAt(night(() => ({ temp_f: 20, dew_f: 15 })), '2027-01-05', 0).lift, null); // never thaws: no made-up time

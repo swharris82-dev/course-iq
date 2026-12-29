@@ -116,10 +116,13 @@ function windWhy(green, h, places, o) {
   });
   return why;
 }
-function windLanes(greens, hours, places, o, golfers) {
+// frosty(hole) = minutes after midnight when that green is clear of frost, or null when there is none.
+function windLanes(greens, hours, places, o, golfers, frosty) {
   const grid = greens.map(g => ({ hole: g.number, by: hours.map(h => {
     const why = windWhy({ lat: g.green_lat, lng: g.green_lng }, h, places, o);
     if (golfers && golfers(g.number) < toMin(h.at.slice(11)) + 60) why.push({ k: 'golfers', t: 'golfers are there' });
+    const clear = frosty ? frosty(g.number) : null;
+    if (clear != null && toMin(h.at.slice(11)) < clear) why.push({ k: 'frost', t: 'frost' });
     return why;
   }) }));
   const left = new Set(grid), order = [];
@@ -143,20 +146,26 @@ function lesson(kind, hole) {
 }
 
 /* ---------- frost, green by green ---------- */
-// Grass runs colder than the air on clear, calm nights and warmer once the sun is on it.
-function turfTemp(h) {
-  const clear = 1 - 0.75 * (h.cloud ?? 50) / 100;
-  return h.is_day ? h.temp_f + 3 * clear : h.temp_f - 6 * clear * Math.max(0, 1 - (h.wind_mph || 0) / 10);
+// Grass runs colder than the air on clear, calm nights and warmer once the sun has been on it a while.
+// sun = hours since the first daylight hour. The switch takes three hours, so frost never lifts in the dark.
+function turfTemp(h, sun) {
+  const clear = 1 - 0.75 * (h.cloud ?? 50) / 100, up = sun == null ? 0 : Math.min(1, sun / 3);
+  return h.temp_f + up * 3 * clear - (1 - up) * 6 * clear * Math.max(0, 1 - (h.wind_mph || 0) / 10);
 }
 // hours run from the evening before to late morning. colder = degrees below the course average.
 function frostAt(hours, day, colder) {
-  let last = null, lift = null, low = Infinity, white = false;
-  hours.forEach(h => { const t = turfTemp(h) - colder; low = Math.min(low, t); if (t <= 32) { last = h; if (t <= h.dew_f + 1) white = true; } });
-  const morning = hours.filter(h => h.at.slice(0, 10) === day);
-  if (!last || last.at < day + 'T03') return { level: low <= 35 ? 'watch' : 'none', low: Math.round(low), lift: null };
-  for (let i = 1; i < morning.length; i++) {
-    const a = turfTemp(morning[i - 1]) - colder, b = turfTemp(morning[i]) - colder;
-    if (morning[i].is_day && morning[i].at > last.at && b >= 34) { lift = toMin(morning[i - 1].at.slice(11)) + 60 * Math.min(1, Math.max(0, (34 - a) / Math.max(0.1, b - a))); break; }
+  const dawnAt = hours.findIndex(h => h.at.slice(0, 10) === day && h.is_day);
+  const turf = hours.map((h, i) => turfTemp(h, dawnAt >= 0 && i >= dawnAt ? i - dawnAt : null) - colder);
+  let last = -1, low = Infinity, white = false, lift = null;
+  hours.forEach((h, i) => { low = Math.min(low, turf[i]); if (turf[i] <= 32) { last = i; if (turf[i] <= h.dew_f + 1) white = true; } });
+  if (last < 0 || hours[last].at < day + 'T03') return { level: low <= 35 ? 'watch' : 'none', low: Math.round(low), lift: null };
+  // Clear once the turf is back to 34, counted from daylight on.
+  for (let i = Math.max(1, dawnAt); dawnAt >= 0 && i < hours.length; i++) {
+    if (i <= last || turf[i] < 34) continue;
+    const a = turf[i - 1], b = turf[i], at = toMin(hours[i - 1].at.slice(11)) + 60 * Math.min(1, Math.max(0, (34 - a) / Math.max(0.1, b - a)));
+    // White frost still has to melt. Half an hour errs on the late side until logged times correct it.
+    lift = Math.max(at, toMin(hours[dawnAt].at.slice(11))) + (white ? 30 : 0);
+    break;
   }
   return { level: white ? 'likely' : 'possible', low: Math.round(low), lift };
 }
@@ -222,12 +231,14 @@ function plan(day) {
   const from = toMin(play.crew_start) ?? (toMin(play.first_tee) != null ? toMin(play.first_tee) - 120 : 300), first = Math.floor(from / 60);
   const hours = db.prepare('SELECT * FROM weather_hours WHERE at>=? AND at<=? ORDER BY at').all(`${day}T${String(first).padStart(2, '0')}:00`, `${day}T${String(Math.min(23, first + 8)).padStart(2, '0')}:00`);
   const greens = holes.filter(h => h.green_lat != null);
-  const hasPlay = !!play.first_tee;
+  const hasPlay = !!play.first_tee, ice = frost(day, holes);
+  // Nobody works a green until its frost is gone. No lift time means it may not clear this morning.
+  const clear = n => { const g = ice && ice.greens.find(x => x.hole === n); return !g || !['likely', 'possible'].includes(g.level) ? null : toMin(g.lift) ?? 1440; };
   return {
     day, play, settings: o, places,
     ahead: hasPlay ? aheadOfPlay(day, play, o.pace) : [], has_board: !!db.prepare('SELECT 1 FROM boards WHERE day=?').get(day),
-    wind: hours.length && greens.length ? windLanes(greens, hours, places, o, hasPlay ? h => arrival(play, h, o.pace) : null) : null,
-    frost: frost(day, holes), carts: carts(day, holes),
+    wind: hours.length && greens.length ? windLanes(greens, hours, places, o, hasPlay ? h => arrival(play, h, o.pace) : null, clear) : null,
+    frost: ice, carts: carts(day, holes),
     calls: db.prepare('SELECT hole, kind, actual FROM hole_calls WHERE day=?').all(day), mapped: greens.length
   };
 }

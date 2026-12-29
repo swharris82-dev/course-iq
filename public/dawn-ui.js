@@ -19,9 +19,9 @@
     if (!d.play.first_tee) return h + '<div class="card small muted">Needs a first tee time.</div>';
     if (!d.ahead.length) return h + '<div class="card small muted">' + (d.has_board ? 'No course jobs left to run.' : 'No job board for this day yet. <a href="#/crew">Make one on Crew</a>.') + '</div>';
     var bad = d.ahead.filter(function (j) { return j.state === 'caught'; }).length;
-    return h + '<div class="card"><p class="small" style="margin-top:0"><b>' + (bad ? bad + ' job' + (bad > 1 ? 's get' : ' gets') + ' caught by the first group.' : 'Every job stays ahead of the first group.') + '</b></p>' + d.ahead.map(function (j) {
+    return h + '<div class="card"><p class="small" style="margin-top:0"><b>' + (bad ? bad + ' job' + (bad > 1 ? 's get' : ' gets') + ' caught by the first group.' : 'Every job stays ahead of the first group.') + '</b></p>' + (d.frost && /likely|possible/.test(d.frost.level) ? '<div class="warnbox">Frost may keep the crew off the turf ' + (d.frost.all_clear ? 'until about ' + hm(d.frost.all_clear) : 'all morning') + '. These start times don’t count that, so check with the pro shop about a delay.</div>' : '') + d.ahead.map(function (j) {
       var pill = j.state === 'caught' ? '<span class="pill r">caught on ' + j.caught_hole + '</span>' : j.state === 'tight' ? '<span class="pill a">' + j.margin + ' min to spare</span>' : '<span class="pill g">' + j.margin + ' min ahead</span>';
-      return '<div class="row" style="padding:8px 0;border-top:1px solid var(--edge)"><div class="grow"><b>' + esc(LANG === 'es' && j.job_es ? j.job_es : j.job) + '</b> · ' + esc(j.who) + '<div class="tiny muted">Holes ' + esc(j.holes) + ', ' + hm(j.start) + ' to ' + hm(j.finish) + '. ' +
+      return '<div class="row" style="padding:8px 0;border-top:1px solid var(--edge)"><div class="grow"><b>' + esc(LANG === 'es' && j.job_es ? j.job_es : j.job) + '</b> · ' + esc(j.who) + '<div class="tiny muted">' + (j.holes === 'all 18' ? 'All 18 holes' : 'Holes ' + esc(j.holes)) + ', ' + hm(j.start) + ' to ' + hm(j.finish) + '. ' +
         (j.learned ? 'Time learned from ' + j.learned + ' past jobs.' : 'Uses the usual time from the job list.') + '</div>' +
         (j.state !== 'ok' && j.status !== 'working' ? '<div class="small">Start by <b>' + hm(j.start_by) + '</b>' + (j.split ? ', or split it between ' + j.split + ' people.' : ' to stay ahead.') + '</div>' : '') + '</div>' + pill + '</div>';
     }).join('') + '</div>';
@@ -30,11 +30,12 @@
     var h = '<h2 class="sec">Wind lanes for spraying greens</h2>', w = d.wind;
     if (!d.mapped) return h + '<div class="card small muted">Put the greens on the map first: Map, then Import course.</div>';
     if (!w) return h + '<div class="card small muted">No hourly weather for this morning yet. It loads every 3 hours, up to 2 days ahead.</div>';
+    var why = {}; w.hold.forEach(function (g) { (why[g.why] = why[g.why] || []).push(g.hole); });
     var go = w.order.filter(function (x) { return x.greens.length; });
     return h + '<div class="card">' + (d.places.length ? '' : '<div class="infobox">Mark the pool, patio and nearby homes so the plan can keep drift away from them: Map, tap ＋, then People place.</div>') +
       (go.length ? go.map(function (x) { return '<div class="row" style="padding:7px 0;border-bottom:1px solid var(--edge)"><b style="min-width:74px">' + hm(x.at) + '</b><div class="grow">Greens <b>' + list(x.greens) + '</b><div class="tiny muted">Wind from the ' + compass(x.dir) + ' ' + x.wind + ' mph, gusts ' + x.gust + '</div></div></div>'; }).join('') : '<p class="small" style="margin-top:0"><b>No good hour to spray greens this morning.</b></p>') +
-      (w.hold.length ? '<p class="small"><b>Hold:</b> ' + w.hold.map(function (g) { return g.hole + ' (' + esc(g.why) + ')'; }).join(', ') + '</p>' : '') +
-      '<p class="tiny muted">Holds over ' + d.settings.wind + ' mph wind or ' + d.settings.gust + ' mph gusts, when wind blows toward people within ' + d.settings.yards + ' yards, and where golfers would be. Forecast wind can be wrong: measure it at the green. The label and the licensed applicator decide.</p></div>';
+      (w.hold.length ? '<p class="small"><b>Hold:</b> ' + Object.keys(why).map(function (k) { return list(why[k]) + ' (' + esc(k) + ')'; }).join('; ') + '</p>' : '') +
+      '<p class="tiny muted">Holds over ' + d.settings.wind + ' mph wind or ' + d.settings.gust + ' mph gusts, when wind blows toward people within ' + d.settings.yards + ' yards, until frost lifts, and where golfers would be. Forecast wind can be wrong: measure it at the green. The label and the licensed applicator decide.</p></div>';
   }
   function frostCard(d) {
     var h = '<h2 class="sec">Frost, green by green</h2>', f = d.frost;
