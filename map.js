@@ -63,6 +63,7 @@ function mapData() {
     crew: db.prepare(`SELECT a.id, a.lat, a.lng, a.status, a.started_at, s.name, t.name task, t.color, e.tag FROM assignments a JOIN boards b ON b.id=a.board_id
       LEFT JOIN staff s ON s.id=a.staff_id LEFT JOIN task_types t ON t.id=a.task_id LEFT JOIN equipment e ON e.id=a.equipment_id
       WHERE b.day=? AND a.lat IS NOT NULL AND a.status IN ('working','done') ORDER BY a.started_at DESC`).all(today()),
+    places: db.prepare('SELECT id,name,lat,lng FROM people_places WHERE active=1').all(),
     risks: require('./weather').risks(today()) || [],
     has3d: !!(getSetting('google_maps_key', '') || process.env.GOOGLE_MAPS_KEY || ''),
     drone: getSetting('drone_tiles_url', '') ? { url: getSetting('drone_tiles_url'), opacity: +getSetting('drone_opacity', '1') || 1, date: getSetting('drone_date', '') } : null
@@ -115,8 +116,12 @@ async function ensureHoleHeights() {
   holes.forEach((h, i) => up.run(z[1 + i * 2] != null ? +(z[1 + i * 2] + N).toFixed(1) : null, z[2 + i * 2] != null ? +(z[2 + i * 2] + N).toFixed(1) : null, h.id));
 }
 
-function mount(app, { auth, manager }) {
-  app.get('/api/map', auth, (req, res) => res.json(mapData()));
+function mount(app, { auth, manager, MANAGERS }) {
+  app.get('/api/map', auth, (req, res) => {
+    const d = mapData();
+    if (!MANAGERS.includes(req.user.role)) d.areas.forEach(a => { a.labor_cost = a.labor_hours = 0; a.cost_per_acre = null; });
+    res.json(d);
+  });
 
   // Save the shapes traced for an area. Acres update from the drawing unless told not to.
   app.put('/api/areas/:id/geo', auth, manager, (req, res) => {

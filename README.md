@@ -8,6 +8,14 @@ Stack: Node 22, Express, SQLite (one file on a persistent disk), vanilla JS fron
 
 ## What it does
 
+### New in version 3
+- **Dawn Plan:** enter the first tee time and see which jobs golfers will catch, when each has to start, and how many people to split it among. Job times are learned from the crew's own timers.
+- **Wind lanes:** pin the places where people gather, and the app orders the greens hour by hour so the forecast wind carries away from them. It is a planning aid. The label and the licensed applicator decide.
+- **Frost and carts by hole:** an estimate for each green and each hole that adjusts to what the superintendent logs. Nothing reaches the member page until someone presses Post.
+- **Check strips:** leave a small untreated patch, look at both sides at 7, 14 and 21 days, and see which products earn their keep on this course.
+- **Records that hold up:** finished spray records keep the product details of the day, show every change, and are voided instead of deleted.
+- **Nightly backup** on the app's own disk, last 7 kept. It is not a substitute for a copy kept somewhere else.
+
 ### Course map (Map tab)
 - Full-screen satellite map of the course (Esri World Imagery).
 - **One-tap course import from OpenStreetMap.** Brings in greens, tees, fairways, bunkers, water, the driving range and all 18 holes. Acres are measured from the shapes, and each hole gets its par, tee point, green pin, yardage and green size. For CCLR that's 18 holes, 30 greens, 57 tees, 25 fairways and 89 bunkers.
@@ -113,6 +121,7 @@ Stack: Node 22, Express, SQLite (one file on a persistent disk), vanilla JS fron
 ```bash
 npm install
 npm start                 # http://localhost:3000; the first account created is the admin
+npm test                  # runs the server on a throwaway database and checks it
 npm run demo              # demo mode: sample crew, fleet, sprays, and the course imported from OpenStreetMap
 ```
 
@@ -143,5 +152,6 @@ npm run demo              # demo mode: sample crew, fleet, sprays, and the cours
 | `DEMO_MODE` | `true` signs everyone in as a demo superintendent and loads sample data. Never use with real data |
 
 ## Notes
+- Frost, cart and job-time numbers in the Dawn Plan are estimates. Walk the course before you make the call.
 - Course shapes, holes and par come from OpenStreetMap volunteers (© OpenStreetMap contributors, ODbL). Check them against the scorecard: the CCLR import totals par 71, and the official card is par 70.
 - Disease and spray-window ratings are model guidance from weather data. Scout to confirm, and always follow the label.

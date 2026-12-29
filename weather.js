@@ -50,6 +50,28 @@ async function refresh() {
   return n;
 }
 
+// Hour by hour for the Dawn Plan: three days back for wet ground, two and a half ahead.
+const HOURLY = 'temperature_2m,dew_point_2m,precipitation,precipitation_probability,wind_speed_10m,wind_gusts_10m,wind_direction_10m,cloud_cover,is_day,et0_fao_evapotranspiration';
+function storeHours(j) {
+  const h = j.hourly || {}, v = (k, i) => (h[k] || [])[i] ?? null;
+  const mm = String((j.hourly_units || {}).et0_fao_evapotranspiration || 'mm').includes('mm');
+  const up = db.prepare('INSERT OR REPLACE INTO weather_hours (at,temp_f,dew_f,rain_in,rain_pct,wind_mph,gust_mph,wind_dir,cloud,is_day,et_in) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+  let n = 0;
+  db.transaction(() => (h.time || []).forEach((at, i) => {
+    if (v('temperature_2m', i) == null) return;
+    const et = v('et0_fao_evapotranspiration', i);
+    up.run(at.slice(0, 16), v('temperature_2m', i), v('dew_point_2m', i), v('precipitation', i), v('precipitation_probability', i), v('wind_speed_10m', i), v('wind_gusts_10m', i),
+      v('wind_direction_10m', i), v('cloud_cover', i), v('is_day', i), et == null ? null : mm ? et / 25.4 : et);
+    n++;
+  }))();
+  db.prepare('DELETE FROM weather_hours WHERE at<?').run(require('./seed').shift(today(), -45));
+  return n;
+}
+async function refreshHours() {
+  const lat = getSetting('lat', '34.7750'), lng = getSetting('lng', '-92.3215');
+  return storeHours(await getJson(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&hourly=${HOURLY}${UNITS}&past_days=3&forecast_days=3`));
+}
+
 // GDD in Celsius from a date to today. Base comes from settings (0 C for PGR models).
 function gddSince(fromDay, toDay = today()) {
   const base = +getSetting('gdd_base', '0') || 0;
@@ -111,4 +133,4 @@ function waterBalance(days = 7) {
   return { days, et: +(r.et || 0).toFixed(2), rain: +(r.rain || 0).toFixed(2), deficit: +((r.et || 0) - (r.rain || 0)).toFixed(2) };
 }
 
-module.exports = { refresh, gddSince, gddForecastHit, dollarSpot, risks, sprayWindows, waterBalance, fToC };
+module.exports = { refresh, refreshHours, storeHours, gddSince, gddForecastHit, dollarSpot, risks, sprayWindows, waterBalance, fToC };

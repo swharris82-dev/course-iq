@@ -10,7 +10,7 @@
     if (mine || C.isMgr()) {
       if (st === 'assigned') btn = '<button class="btn sm" data-start="' + a.id + '">' + t('Start') + '</button>';
       else if (st === 'working') btn = '<button class="btn sm brass" data-stop="' + a.id + '">' + t('Finish') + '</button>';
-      else if (st === 'done') btn = '<span class="pill g">✓ ' + Math.round(a.minutes) + ' min</span>';
+      else if (st === 'done') btn = a.flag === 'long' && C.isMgr() ? '<span class="pill a">✓ ' + Math.round(a.minutes) + ' min · check time</span>' : '<span class="pill g">✓ ' + Math.round(a.minutes) + ' min</span>';
       else btn = '<span class="pill">' + t('Skipped') + '</span>';
     }
     return '<div class="job ' + st + '" style="border-left-color:' + esc(a.task_color || '#2E7D4F') + '" data-job="' + a.id + '">' +
@@ -35,6 +35,7 @@
         '<label class="f"><span>' + t('Area') + '</span><select name="area_id">' + C.opts(c.areas, job.area_id, function (x) { return x.name; }, null, '—') + '</select></label>' +
         '<label class="f"><span>' + t('Machine') + '</span><select name="equipment_id">' + C.opts(c.equipment.filter(function (e) { return e.status !== 'retired'; }), job.equipment_id, function (e) { return e.tag + ' · ' + e.name + (e.status === 'down' ? ' (DOWN)' : ''); }, null, 'None') + '</select></label>' +
         '<label class="f"><span>' + t('Notes') + ' (holes, pattern, special instructions)</span><input name="notes" value="' + esc(job.notes || '') + '"></label>' +
+        (job.flag === 'long' ? '<div class="warnbox">This timer ran more than 12 hours, so it was probably forgotten. The usual time for the job is filled in. Fix it if you know better, then Save.</div>' : '') +
         (job.id ? '<div class="grid2"><label class="f"><span>Minutes logged</span><input type="number" name="minutes" value="' + Math.round(job.minutes || 0) + '"></label><label class="f"><span>' + t('Status') + '</span><select name="status">' +
           ['assigned', 'working', 'done', 'skipped'].map(function (s) { return '<option' + (s === job.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></label></div>' : '') +
         '<div class="btns"><button class="btn" id="sv">' + t('Save') + '</button>' + (job.id ? '<button class="btn ghost red" style="color:#fff" id="dl">' + t('Delete') + '</button>' : '<button class="btn ghost" id="svn">Save and add another</button>') + '</div>';
@@ -88,7 +89,7 @@
       C.api('/api/boards?day=' + crewDay).then(function (j) {
         var html = '<h1 class="pg"><button class="btn sm ghost" id="prev">‹</button><span style="min-width:150px;text-align:center">' + esc(C.dayName(crewDay, true)) + '</span><button class="btn sm ghost" id="next">›</button><span class="sp"></span>' +
           (C.isMgr() ? '<button class="btn sm" id="nb">+ Board</button>' : '') + '</h1>';
-        if (C.isMgr()) html += '<div class="btns" style="margin-bottom:12px"><a class="btn sm ghost" href="#/crew/labor">Labor & cost</a><a class="btn sm ghost" href="#/crew/tv">Shop TV & kiosk</a><a class="btn sm ghost" href="#/crew/time">Time clock</a></div>';
+        if (C.isMgr()) html += '<div class="btns" style="margin-bottom:12px"><a class="btn sm brass" href="#/dawn">Dawn Plan</a><a class="btn sm ghost" href="#/crew/labor">Labor & cost</a><a class="btn sm ghost" href="#/crew/tv">Shop TV & kiosk</a><a class="btn sm ghost" href="#/crew/time">Time clock</a></div>';
         if (!j.boards.length) html += '<div class="empty">No board for this day yet.' + (C.isMgr() ? ' Tap <b>+ Board</b> to start one, or copy yesterday\'s.' : '') + '</div>';
         j.boards.forEach(function (b) {
           var notes = LANG === 'es' && b.notes_es ? b.notes_es : b.notes;

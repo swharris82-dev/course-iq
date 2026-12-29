@@ -146,7 +146,8 @@ app.put('/api/users/:id', auth, role('super'), (req, res) => {
 
 /* ================= SETTINGS ================= */
 const SETTING_KEYS = ['club_name', 'club_city', 'lat', 'lng', 'gdd_base', 'state', 'super_name', 'super_license',
-  'members_message', 'areas_estimated', 'google_maps_key', 'drone_tiles_url', 'drone_opacity', 'drone_date', 'kiosk_pin_required', 'ingest_key', 'pgr_gdd_default', 'dollar_spot_threshold', 'fiscal_start_month'];
+  'members_message', 'areas_estimated', 'google_maps_key', 'drone_tiles_url', 'drone_opacity', 'drone_date', 'kiosk_pin_required', 'ingest_key', 'pgr_gdd_default', 'dollar_spot_threshold', 'fiscal_start_month',
+  'pace_min', 'greens_per_hour', 'wind_hold', 'gust_hold', 'drift_yards'];
 app.get('/api/settings', auth, (req, res) => {
   const out = {};
   SETTING_KEYS.forEach(k => { out[k] = getSetting(k, ''); });
@@ -220,6 +221,8 @@ require('./osm').mount(app, ctx);
 require('./google').mount(app, ctx);
 require('./suite').mount(app, { sign, publicUser });
 require('./slope').mount(app, ctx);
+require('./dawn').mount(app, ctx);
+require('./strips').mount(app, ctx);
 
 /* ================= BACKUP AND RESTORE ================= */
 app.get('/api/admin/backup', auth, role('super'), async (req, res) => {
@@ -259,6 +262,7 @@ const PORT = process.env.PORT || 3000;
 if (require.main === module) {
   app.listen(PORT, () => console.log(`\n  Course IQ running on http://localhost:${PORT}\n`));
   require('./course').startWeatherLoop();
+  if (!DEMO_MODE) require('./backup').start();
   // Demo installs trace the course from OpenStreetMap on first boot so the map is full.
   if (DEMO_MODE && !getSetting('osm_imported', '')) {
     require('./osm').importCourse().then(r => { console.log(`  Course imported from OpenStreetMap: ${r.holes} holes.`); require('./seed').demoMap(); })

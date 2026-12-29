@@ -1,10 +1,11 @@
 {
   "name": "course-iq",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "Course IQ: golf course operations for the Country Club of Little Rock",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "test": "node --test",
     "demo": "DEMO_MODE=true DB_NAME=demo.db node server.js"
   },
   "dependencies": {

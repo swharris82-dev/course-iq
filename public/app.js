@@ -16,6 +16,9 @@ window.CIQ = (function () {
     return new Date(day + 'T12:00:00').toLocaleDateString(LANG === 'es' ? 'es-MX' : 'en-US', long ? { weekday: 'long', month: 'short', day: 'numeric' } : { weekday: 'short', month: 'numeric', day: 'numeric' });
   };
   var when = function (ts) { if (!ts) return ''; var d = new Date(ts.replace(' ', 'T') + (ts.length <= 19 ? 'Z' : '')); return d.toLocaleString(LANG === 'es' ? 'es-MX' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+  // A club wall-clock time like 2026-12-29T17:14, shown as it stands on any phone.
+  var hm = function (s) { var p = String(s || '').split(':'), h = +p[0]; return s ? (h % 12 || 12) + ':' + p[1] + (h < 12 ? ' AM' : ' PM') : ''; };
+  var wall = function (s) { return dayName(s.slice(0, 10)) + ' ' + hm(s.slice(11, 16)); };
   var clock = function (ts) { if (!ts) return ''; var d = new Date(ts.replace(' ', 'T') + 'Z'); return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); };
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
@@ -167,6 +170,8 @@ window.CIQ = (function () {
   function menu() {
     var items = [];
     if (isMgr()) items.push(['/reports', 'Reports', 'Monthly report, labor, spray log, budget']);
+    items.push(['/dawn', 'Dawn Plan', 'Tomorrow morning: play, wind, frost and carts']);
+    items.push(['/strips', 'Check strips', 'What each product is worth on this course']);
     items.push(['/ask', 'Ask Course IQ', 'Agronomy, equipment and crew questions']);
     if (isMgr()) items.push(['/products', 'Products and inventory', 'Chemicals, fertilizer, stock']);
     if (isShop()) items.push(['/parts', 'Parts room', 'Filters, bedknives, belts']);
@@ -244,7 +249,7 @@ window.CIQ = (function () {
         (S.config.ai ? '<button class="btn sm brass" id="brief">✦ Brief</button>' : '') + '</div><div class="hero-wx" id="herowx">' + (w.hi_f != null ? (CIQ.wxIcon ? CIQ.wxIcon(CIQ.wxGuess(w), true, 64) : '') + '<div><div class="big">' + Math.round(w.hi_f) + '°</div><div class="hero-s">High today · low ' + Math.round(w.lo_f) + '°</div></div>' : '') + '</div>' +
         '<div class="hero-cr" id="herocr"></div></div></div>';
       if (d.areas_estimated && isMgr()) html += '<div class="warnbox">Area acres are placeholders. Enter the real acres in <a href="#/areas">Areas and holes</a> so spray amounts and labor cost per acre are right.</div>';
-      html += '<div id="briefbox"></div><div class="kpis">' +
+      html += '<div id="briefbox"></div><div class="card tap" data-go="/dawn"><div class="row"><div class="grow"><h3>Dawn Plan</h3><div class="small muted">Stay ahead of play, spray away from people, frost and carts by hole</div></div>›</div></div><div class="kpis">' +
         '<div class="kpi tap" data-go="/crew"><b>' + d.jobs.done + '/' + d.jobs.total + '</b><span>jobs done · ' + d.jobs.working + ' working</span></div>' +
         '<div class="kpi tap ' + (d.fleet.down ? 'bad' : 'good') + '" data-go="/fleet"><b>' + d.fleet.down + '</b><span>machines down</span></div>' +
         '<div class="kpi tap ' + (d.fleet.pm_due ? 'warn' : '') + '" data-go="/fleet"><b>' + d.fleet.pm_due + '</b><span>service due · ' + d.fleet.open_repairs + ' repairs</span></div>' +
@@ -261,6 +266,8 @@ window.CIQ = (function () {
       var alerts = [];
       d.pgr.forEach(function (p) { alerts.push(['a', 'PGR on ' + p.area + ': ' + p.gdd + ' of ' + p.target + ' GDD (' + p.pct + '%)' + (p.next_day ? ', due ' + dayName(p.next_day) : ''), '/spray']); });
       d.planned_sprays.forEach(function (a) { alerts.push(['p', 'Planned spray ' + dayName(a.day) + ': ' + a.title, '/spray/' + a.id]); });
+      if (d.strips_due) alerts.push(['b', d.strips_due + ' check strip(s) ready for a look', '/strips']);
+      if (d.long_jobs) alerts.push(['a', d.long_jobs + ' job timer(s) ran over 12 hours. Check the time.', '/crew']);
       if (d.open_irrigation) alerts.push(['b', d.open_irrigation + ' irrigation repair(s) open', '/course/irrigation']);
       if (d.open_notes) alerts.push(['b', d.open_notes + ' open course note(s)', '/course/map']);
       d.expiring_licenses.forEach(function (s) { alerts.push(['r', s.name + ': applicator license expires ' + s.license_exp, '/staff']); });
@@ -351,7 +358,7 @@ window.CIQ = (function () {
     }).catch(function () { $('#app').innerHTML = '<div class="empty">Cannot reach the server.</div>'; });
   }
 
-  return { S: S, api: api, esc: esc, num: num, money: money, today: today, shift: shift, dayName: dayName, when: when, clock: clock, $: $, $$: $$,
+  return { S: S, api: api, esc: esc, num: num, money: money, today: today, shift: shift, dayName: dayName, when: when, clock: clock, hm: hm, wall: wall, $: $, $$: $$,
     isMgr: isMgr, isShop: isShop, isSuper: isSuper, toast: toast, fail: fail, sheet: sheet, formData: formData, opts: opts, pickPhoto: pickPhoto,
     chart: chart, load: load, bust: bust, route: route, go: go, render: render, start: start, printUrl: printUrl, wxStrip: wxStrip,
     cartName: cartName, READ: READ, readName: readName, LV: LV };

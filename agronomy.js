@@ -1,7 +1,7 @@
 // Agronomy: product library, inventory, spray and fertilizer applications with
 // rate and tank math, nutrient totals, PGR timing by growing degree days,
 // mode-of-action rotation checks, re-entry intervals and daily readings.
-const { db, today, getSetting } = require('./db');
+const { db, today, clubTime, clubToDate, getSetting } = require('./db');
 const wx = require('./weather');
 
 const SQFT_PER_ACRE = 43560;
@@ -39,6 +39,8 @@ function appFull(id) {
   a.acres = +a.areas.reduce((s, x) => s + x.acres, 0).toFixed(3);
   a.products = db.prepare(`SELECT ap.*, p.name, p.type, p.unit, p.epa_reg, p.active_ing, p.moa_code, p.rei_hours, p.restricted, p.signal_word, p.unit_cost, p.n_pct, p.k_pct, p.p_pct, p.lbs_per_gal
     FROM application_products ap JOIN products p ON p.id=ap.product_id WHERE ap.application_id=? ORDER BY ap.id`).all(id);
+  // A finished record shows each product as it was that day, whatever has been edited since.
+  a.products.forEach(l => { if (l.label_snap && a.status !== 'planned') { try { Object.assign(l, JSON.parse(l.label_snap)); } catch (e) {} } delete l.label_snap; });
   a.products.forEach(l => Object.assign(l, calcLine(l, l.rate, l.rate_basis, a.acres), { amount: l.amount, cost: l.cost }));
   a.cost = +a.products.reduce((s, l) => s + l.cost, 0).toFixed(2);
   a.n_per_k = a.acres ? +(a.products.reduce((s, l) => s + l.n_lbs, 0) / (a.acres * 43.56)).toFixed(3) : 0;
@@ -47,8 +49,27 @@ function appFull(id) {
   a.tanks = a.tank_size ? +(water / a.tank_size).toFixed(2) : null;
   if (a.tanks) a.products.forEach(l => { l.per_tank = +(l.amount / a.tanks).toFixed(3); });
   a.rei_hours = Math.max(0, ...a.products.map(l => l.rei_hours || 0));
-  a.warnings = rotationWarnings(a).concat(...a.products.map(l => l.warn));
+  a.warnings = rotationWarnings(a).concat(...a.products.map(l => l.warn), reiGaps(a.products));
+  a.changes = db.prepare('SELECT action, by, at FROM record_log WHERE application_id=? ORDER BY id').all(id);
   return a;
+}
+
+const PEST = ['fungicide', 'herbicide', 'insecticide'];
+const reiGaps = lines => lines.filter(l => PEST.includes(l.type) && !(l.rei_hours > 0))
+  .map(l => `${l.name}: no re-entry time entered. Check the label. Many turf labels say to stay off until the spray has dried.`);
+
+const SNAP = ['name', 'type', 'unit', 'epa_reg', 'active_ing', 'moa_code', 'rei_hours', 'restricted', 'signal_word', 'n_pct', 'p_pct', 'k_pct', 'lbs_per_gal'];
+function snapLabels(appId) {
+  db.prepare('SELECT x.id xid, p.* FROM application_products x JOIN products p ON p.id=x.product_id WHERE x.application_id=? AND x.label_snap IS NULL').all(appId)
+    .forEach(p => db.prepare('UPDATE application_products SET label_snap=? WHERE id=?').run(JSON.stringify(Object.fromEntries(SNAP.map(k => [k, p[k]]))), p.xid));
+}
+function logChange(appId, action, user) {
+  db.prepare('INSERT INTO record_log (application_id,action,before,by) VALUES (?,?,?,?)').run(appId, action, JSON.stringify(appFull(appId)), user || '');
+}
+// When the spraying ended, in club time. With no finish time, use the latest it could have been, never the earliest.
+function sprayEnd(a) {
+  const now = clubTime();
+  return a.end_time ? `${a.day}T${a.end_time}` : a.day === now.slice(0, 10) ? now : `${a.day}T23:59`;
 }
 
 // Same fungicide or herbicide group back to back on the same ground.
@@ -57,13 +78,13 @@ function rotationWarnings(a) {
   const areaIds = a.areas.map(x => x.area_id);
   if (!areaIds.length) return out;
   a.products.filter(l => l.moa_code && ['fungicide', 'herbicide', 'insecticide'].includes(l.type)).forEach(l => {
-    const prev = db.prepare(`SELECT ap.day, p.name FROM applications ap
+    const prev = db.prepare(`SELECT DISTINCT ap.id, ap.day, p.moa_code FROM applications ap
       JOIN application_products x ON x.application_id=ap.id JOIN products p ON p.id=x.product_id
       JOIN application_areas aa ON aa.application_id=ap.id
       WHERE ap.status='done' AND ap.id<>? AND p.type=? AND aa.area_id IN (${areaIds.map(() => '?').join(',')})
       ORDER BY ap.day DESC, ap.id DESC LIMIT 2`).all(a.id || 0, l.type, ...areaIds);
-    const codes = prev.map(r => (db.prepare('SELECT moa_code FROM products WHERE name=?').get(r.name) || {}).moa_code);
-    if (codes.length === 2 && codes.every(c => c === l.moa_code))
+    const groups = c => String(c || '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean), mine = groups(l.moa_code);
+    if (prev.length === 2 && prev.every(r => groups(r.moa_code).some(g => mine.includes(g))))
       out.push(`${l.name} (group ${l.moa_code}): the last two ${l.type} sprays on this ground were also group ${l.moa_code}. Rotate to slow resistance.`);
   });
   return out;
@@ -91,14 +112,16 @@ function saveApp(id, b, user) {
     }
     if (Array.isArray(b.products)) {
       const acres = db.prepare('SELECT SUM(acres) a FROM application_areas WHERE application_id=?').get(id).a || 0;
+      // Fixing a rate or a note on a finished record must not swap in today's label details.
+      const kept = new Map(db.prepare("SELECT x.product_id, x.label_snap FROM application_products x JOIN applications a ON a.id=x.application_id WHERE x.application_id=? AND a.status='done'").all(id).map(x => [x.product_id, x.label_snap]));
       db.prepare('DELETE FROM application_products WHERE application_id=?').run(id);
-      const ins = db.prepare('INSERT INTO application_products (application_id,product_id,rate,rate_basis,amount,cost) VALUES (?,?,?,?,?,?)');
+      const ins = db.prepare('INSERT INTO application_products (application_id,product_id,rate,rate_basis,amount,cost,label_snap) VALUES (?,?,?,?,?,?,?)');
       b.products.forEach(l => {
         const p = db.prepare('SELECT * FROM products WHERE id=?').get(l.product_id);
         if (!p || !(+l.rate > 0)) return;
         const basis = l.rate_basis || p.rate_basis || 'k';
         const c = calcLine(p, +l.rate, basis, acres);
-        ins.run(id, p.id, +l.rate, basis, c.amount, c.cost);
+        ins.run(id, p.id, +l.rate, basis, c.amount, c.cost, kept.get(p.id) || null);
       });
     }
     return id;
@@ -118,8 +141,8 @@ function setDone(id, done, user) {
         db.prepare("INSERT INTO inventory_tx (product_id,qty,reason,ref,by) VALUES (?,?,'used',?,?)").run(l.product_id, -l.amount, 'app:' + id, user);
         db.prepare('UPDATE products SET on_hand=on_hand-? WHERE id=?').run(l.amount, l.product_id);
       });
-      const end = `${a.day}T${a.end_time || a.start_time || '12:00'}`;
-      const rei = a.rei_hours ? new Date(new Date(end).getTime() + a.rei_hours * 3600000).toISOString().slice(0, 16) : null;
+      snapLabels(id);
+      const rei = a.rei_hours ? clubTime(new Date(clubToDate(sprayEnd(a)).getTime() + a.rei_hours * 3600000)) : null;
       db.prepare("UPDATE applications SET status='done', rei_until=? WHERE id=?").run(rei, id);
     } else {
       db.prepare("UPDATE applications SET status='planned', rei_until=NULL WHERE id=?").run(id);
@@ -235,7 +258,7 @@ function mount(app, { auth, manager, MANAGERS }) {
     const fake = { id: b.id || 0, areas: (b.areas || []).map(x => ({ area_id: +x.area_id })), products: lines.map(l => Object.assign({}, l, db.prepare('SELECT type, moa_code FROM products WHERE id=?').get(l.product_id))) };
     res.json({ acres: +acres.toFixed(3), sqft: Math.round(acres * SQFT_PER_ACRE), water_gal: +water.toFixed(1), tanks: tanks ? +tanks.toFixed(2) : null,
       lines, cost: +lines.reduce((s, l) => s + l.cost, 0).toFixed(2), n_per_k: acres ? +(lines.reduce((s, l) => s + l.n_lbs, 0) / (acres * 43.56)).toFixed(3) : 0,
-      warnings: rotationWarnings(fake).concat(...lines.map(l => l.warn)) });
+      warnings: rotationWarnings(fake).concat(...lines.map(l => l.warn), reiGaps(lines.map(l => db.prepare('SELECT name, type, rei_hours FROM products WHERE id=?').get(l.product_id)))) });
   });
   app.post('/api/applications', auth, canSpray, (req, res) => {
     const id = saveApp(null, req.body || {}, req.user.name);
@@ -245,20 +268,36 @@ function mount(app, { auth, manager, MANAGERS }) {
   app.put('/api/applications/:id', auth, canSpray, (req, res) => {
     const a = db.prepare('SELECT * FROM applications WHERE id=?').get(req.params.id);
     if (!a) return res.status(404).json({ error: 'Not found' });
+    if (a.status === 'void') return res.status(400).json({ error: 'This record was voided. Copy it as a new one instead.' });
+    if (a.status === 'done') logChange(a.id, 'edited', req.user.name);
     saveApp(a.id, Object.assign({}, a, req.body || {}), req.user.name);
     if (a.status === 'done') setDone(a.id, true, req.user.name); // re-post inventory with the new numbers
     res.json({ application: appFull(a.id) });
   });
   app.post('/api/applications/:id/done', auth, canSpray, (req, res) => {
-    const b = req.body || {};
+    const b = req.body || {}, was = db.prepare('SELECT status FROM applications WHERE id=?').get(req.params.id);
+    if (!was) return res.status(404).json({ error: 'Not found' });
+    if (was.status === 'void') return res.status(400).json({ error: 'This record was voided. Copy it as a new one instead.' });
+    if (was.status === 'done') logChange(req.params.id, b.done === false ? 'marked not applied' : 'edited', req.user.name);
+    if (b.done === false) db.prepare('UPDATE application_products SET label_snap=NULL WHERE application_id=?').run(req.params.id);
     if (b.weather) db.prepare('UPDATE applications SET temp_f=?,wind_mph=?,wind_dir=?,humidity=?,sky=?,start_time=?,end_time=? WHERE id=?')
       .run(b.weather.temp_f ?? null, b.weather.wind_mph ?? null, b.weather.wind_dir || '', b.weather.humidity ?? null, b.weather.sky || '', b.weather.start_time || '', b.weather.end_time || '', req.params.id);
     res.json({ application: setDone(req.params.id, b.done !== false, req.user.name) });
   });
   app.delete('/api/applications/:id', auth, canSpray, (req, res) => {
-    setDone(req.params.id, false, req.user.name);
-    db.prepare('DELETE FROM applications WHERE id=?').run(req.params.id);
-    res.json({ ok: true });
+    const a = db.prepare('SELECT * FROM applications WHERE id=?').get(req.params.id);
+    if (!a) return res.status(404).json({ error: 'Not found' });
+    if (a.status === 'void') return res.json({ ok: true, voided: true });
+    // A plan can be deleted. A finished record, or one that ever was, is voided and kept: the state can ask to see it.
+    if (a.status === 'planned' && !db.prepare('SELECT 1 FROM record_log WHERE application_id=?').get(a.id)) {
+      db.prepare('DELETE FROM applications WHERE id=?').run(a.id);
+      return res.json({ ok: true });
+    }
+    logChange(a.id, 'voided', req.user.name);
+    snapLabels(a.id);
+    if (a.status === 'done') setDone(a.id, false, req.user.name); // puts the product back in stock
+    db.prepare("UPDATE applications SET status='void', rei_until=?, void_note=? WHERE id=?").run(a.rei_until, `Voided by ${req.user.name} on ${clubTime().replace('T', ' ')}. ${String((req.body || {}).reason || '').slice(0, 300)}`.trim(), a.id);
+    res.json({ ok: true, voided: true });
   });
 
   /* readings */
@@ -285,12 +324,15 @@ function mount(app, { auth, manager, MANAGERS }) {
       pgr: pgrTracker(),
       nutrients: nutrientsYtd(year),
       planned: db.prepare("SELECT id FROM applications WHERE status='planned' ORDER BY day LIMIT 20").all().map(r => appFull(r.id)),
-      rei: db.prepare("SELECT a.id, a.title, a.rei_until FROM applications a WHERE a.rei_until > ? ORDER BY a.rei_until").all(new Date().toISOString().slice(0, 16)),
+      rei: db.prepare("SELECT a.id, a.title, a.rei_until FROM applications a WHERE a.status='done' AND a.rei_until > ? ORDER BY a.rei_until").all(clubTime()),
       low: db.prepare('SELECT id,name,on_hand,reorder_at,unit FROM products WHERE active=1 AND reorder_at>0 AND on_hand<=reorder_at ORDER BY name').all(),
       spend: db.prepare(`SELECT p.type, SUM(x.cost) cost FROM application_products x JOIN applications a ON a.id=x.application_id JOIN products p ON p.id=x.product_id
         WHERE a.status='done' AND a.day BETWEEN ? AND ? GROUP BY p.type ORDER BY cost DESC`).all(`${year}-01-01`, `${year}-12-31`)
     });
   });
 }
+
+// Finished records from before version 3 get today's product details, the best there is.
+db.prepare("SELECT DISTINCT a.id FROM applications a JOIN application_products x ON x.application_id=a.id WHERE a.status='done' AND x.label_snap IS NULL").all().forEach(r => snapLabels(r.id));
 
 module.exports = { mount, appFull, saveApp, setDone, pgrTracker, nutrientsYtd, calcLine };

@@ -100,7 +100,7 @@ function mount(app, { auth, manager }) {
       <td class="n">${num(l.rate, 3)} ${esc(l.unit)}/${l.rate_basis === 'k' ? '1,000 ft²' : 'ac'}</td><td class="n">${l.per_tank != null ? num(l.per_tank, 2) + ' ' + esc(l.unit) : '—'}</td>
       <td class="n">${num(l.amount, 2)} ${esc(l.unit)}</td><td class="n">${money(l.cost)}</td><td class="n">${l.rei_hours || 0} h</td></tr>`).join('');
     res.send(page(`Application record #${a.id}`, `
-      <div class="grid"><div class="k">Date<b>${esc(a.day)}</b></div><div class="k">Status<b>${a.status === 'done' ? 'Applied' : 'Planned'}</b></div>
+      <div class="grid"><div class="k">Date<b>${esc(a.day)}</b></div><div class="k">Status<b>${a.status === 'done' ? 'Applied' : a.status === 'void' ? 'VOIDED' : 'Planned'}</b></div>
       <div class="k">Area treated<b>${num(a.acres, 2)} ac</b>${num(a.acres * 43.56, 1)}k ft²</div><div class="k">Cost<b>${money(a.cost)}</b></div></div>
       <h2>Site and purpose</h2><table><tr><th>Areas</th><td>${esc(a.areas.map(x => `${x.name} (${num(x.acres, 2)} ac)`).join(', '))}</td></tr>
       <tr><th>Target pest / purpose</th><td>${esc(a.target)}</td></tr><tr><th>Applicator</th><td>${esc(a.applicator || '')} ${a.applicator_license ? '· License ' + esc(a.applicator_license) : ''}</td></tr>
@@ -111,6 +111,8 @@ function mount(app, { auth, manager }) {
       <tr><th>Nitrogen</th><td>${num(a.n_per_k, 3)} lb N / 1,000 ft²</td><th>Re-entry until</th><td>${esc(a.rei_until || '—')}</td></tr></table>
       <h2>Conditions at application</h2><table><tr><th>Start</th><td>${esc(a.start_time)}</td><th>End</th><td>${esc(a.end_time)}</td><th>Temp</th><td>${a.temp_f ?? ''}°F</td></tr>
       <tr><th>Wind</th><td>${a.wind_mph ?? ''} mph ${esc(a.wind_dir)}</td><th>Humidity</th><td>${a.humidity ?? ''}%</td><th>Sky</th><td>${esc(a.sky)}</td></tr></table>
+      ${a.void_note ? `<h2>Voided</h2><p>${esc(a.void_note)}</p>` : ''}
+      ${a.changes.length ? `<h2>Changes since it was first logged</h2><p>${a.changes.map(c => `${esc(c.at)} UTC: ${esc(c.action)} by ${esc(c.by)}`).join('<br>')}</p>` : ''}
       ${a.notes ? `<h2>Notes</h2><p>${esc(a.notes)}</p>` : ''}
       <div class="sig"><div>Applicator signature</div><div>Superintendent signature</div></div>`));
   });

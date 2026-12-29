@@ -5,9 +5,9 @@
   var esc = C.esc, t = window.t, $ = C.$, $$ = C.$$;
   var KIND_COL = { greens: '#2BB673', tees: '#7DCB4B', fairways: '#4E9F3D', rough: '#8C9B3A', bunkers: '#E8D49A', practice: '#36A0A8', grounds: '#B07AA1', tennis: '#4A90D9', other: '#9AA5A0' };
   var MODES = [['kind', 'Type'], ['spray', 'Days since spray'], ['pgr', 'PGR timing'], ['n', 'Nitrogen YTD'], ['labor', 'Labor $ / acre']];
-  var LAYERS = [['drone', 'Drone'], ['slope', 'Slope'], ['low', 'Low spots'], ['areas', 'Areas'], ['holes', 'Holes'], ['moisture', 'Moisture'], ['notes', 'Notes'], ['irrigation', 'Irrigation'], ['crew', 'Crew']];
-  var st = { mode: 'kind', on: { slope: false, low: false, areas: true, holes: true, moisture: true, notes: true, irrigation: true, crew: true } };
-  try { Object.assign(st, JSON.parse(localStorage.getItem('ciq_map') || '{}')); } catch (e) {}
+  var LAYERS = [['drone', 'Drone'], ['slope', 'Slope'], ['low', 'Low spots'], ['areas', 'Areas'], ['holes', 'Holes'], ['moisture', 'Moisture'], ['notes', 'Notes'], ['irrigation', 'Irrigation'], ['crew', 'Crew'], ['people', 'People']];
+  var st = { mode: 'kind', on: { slope: false, low: false, areas: true, holes: true, moisture: true, notes: true, irrigation: true, crew: true, people: true } };
+  try { var was = JSON.parse(localStorage.getItem('ciq_map') || '{}'); if (was.mode) st.mode = was.mode; Object.assign(st.on, was.on || {}); } catch (e) {}
   var save = function () { try { localStorage.setItem('ciq_map', JSON.stringify({ mode: st.mode, on: st.on })); } catch (e) {} };
 
   // Color ramps
@@ -139,6 +139,12 @@
         L.marker([c.lat, c.lng], { icon: L.divIcon({ className: 'cpin', html: '<span style="background:' + esc(c.color || '#1E4D36') + '">' + esc(ini) + '</span>', iconSize: [32, 32] }) }).addTo(groups.crew)
           .bindPopup('<b>' + esc(c.name) + '</b><br>' + esc(c.task || '') + (c.tag ? ' · ' + esc(c.tag) : '') + '<br><span class="tiny">' + (c.status === 'working' ? 'working since ' : 'started ') + C.clock(c.started_at) + '</span>');
       });
+      /* where people are: the Dawn Plan keeps spray drift away from these */
+      (data.places || []).forEach(function (p) {
+        L.marker([p.lat, p.lng], { icon: L.divIcon({ className: 'npin', html: '<i style="background:#B8963E;border-radius:4px"></i>', iconSize: [22, 22] }) }).addTo(groups.people)
+          .on('click', function () { var q = panel('<h3>' + esc(p.name) + '</h3><p class="small muted">People place. The Dawn Plan holds sprays that would blow this way.</p>' + (C.isMgr() ? '<button class="btn sm ghost" id="pr">Remove</button>' : ''));
+            if ($('#pr', q)) $('#pr', q).onclick = function () { C.api('/api/places/' + p.id, { method: 'DELETE' }).then(function () { C.render(); }).catch(C.fail); }; });
+      });
       LAYERS.forEach(function (l) { if (st.on[l[0]]) groups[l[0]].addTo(m); });
       $$('[data-l]').forEach(function (b) {
         b.onclick = function () { var k = b.dataset.l; st.on[k] = !st.on[k]; b.classList.toggle('on', st.on[k]); st.on[k] ? groups[k].addTo(m) : m.removeLayer(groups[k]); save(); $('#legend').innerHTML = legend(data);
@@ -253,7 +259,7 @@
       };
       function dropMenu(ll) {
         var pin = L.circleMarker(ll, { radius: 9, color: '#fff', weight: 3, fillColor: '#FFD54A', fillOpacity: 1 }).addTo(m);
-        var p = panel('<h3>Add here</h3><div class="grid2"><button class="btn" id="dn">' + t('New note') + '</button><button class="btn blue" id="di">💧 ' + t('Irrigation problem') + '</button><button class="btn ghost" id="dm">Moisture reading</button>' + (C.isMgr() ? '<button class="btn ghost" id="dg">Set as a green pin</button>' : '') + '</div>');
+        var p = panel('<h3>Add here</h3><div class="grid2"><button class="btn" id="dn">' + t('New note') + '</button><button class="btn blue" id="di">💧 ' + t('Irrigation problem') + '</button><button class="btn ghost" id="dm">Moisture reading</button>' + (C.isMgr() ? '<button class="btn ghost" id="dg">Set as a green pin</button><button class="btn ghost" id="dpp">People place</button>' : '') + '</div>');
         var done = function () { m.removeLayer(pin); p.hidden = true; C.render(); };
         $('#dn', p).onclick = function () { C.noteSheet({ lat: ll.lat, lng: ll.lng, noAuto: true }, done); };
         $('#di', p).onclick = function () {
@@ -265,6 +271,10 @@
           C.sheet('Moisture reading', '<label class="f"><span>' + t('Spot') + '</span><input name="spot" placeholder="Green 7, front"></label><label class="f"><span>% VWC</span><input type="number" step="0.1" name="value" inputmode="decimal"></label><button class="btn block" id="sv">' + t('Save') + '</button>', function (r, close) {
             $('#sv', r).onclick = function () { var b = C.formData(r); C.api('/api/readings', { body: [{ kind: 'moisture', spot: b.spot, value: b.value, lat: ll.lat, lng: ll.lng }] }).then(function () { close(); done(); }).catch(C.fail); };
           });
+        };
+        if ($('#dpp', p)) $('#dpp', p).onclick = function () {
+          var nm = prompt('What is here? For example: pool, patio, tennis courts, homes on the lake'); if (!nm) return;
+          C.api('/api/places', { body: { name: nm, lat: ll.lat, lng: ll.lng } }).then(done).catch(C.fail);
         };
         if ($('#dg', p)) $('#dg', p).onclick = function () {
           var n = prompt('Which hole is this green?'); if (!n) return;
